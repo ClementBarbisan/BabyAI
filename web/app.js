@@ -55,13 +55,15 @@ function place(kind, fill, x, y, r) {
 // Picking a shape, color or size changes the picture straight away.
 function restyle(change) {
   $("boxes").replaceChildren();
-  if (blank && shape !== "brush") { keep(); place(shape, color, S / 2, S / 2, +$("size").value); return; }
+  // Nothing to change yet: start with a new shape, also on top of a photo.
+  if (shape !== "brush" && (blank || (!last && change.kind))) { keep(); place(shape, color, S / 2, S / 2, +$("size").value); return; }
   if (!last) return;
+  if (!("r" in change)) keep();   // the slider fires too often to remember every step
   const l = {...last, ...change};
   g.putImageData(last.under, 0, 0);
   place(l.kind, l.fill, l.x, l.y, l.r);
 }
-function keep() { past.push([g.getImageData(0, 0, S, S), blank]); if (past.length > 25) past.shift(); }
+function keep() { past.push([g.getImageData(0, 0, S, S), blank, last]); if (past.length > 25) past.shift(); }
 
 const small = el("canvas", {width: 128, height: 128}), sg = small.getContext("2d", {willReadFrequently: true});
 const tiny = el("canvas", {width: 72, height: 72}), tg = tiny.getContext("2d");
@@ -79,11 +81,11 @@ function shot() {
   return {pixels: pixels(), thumb: tiny.toDataURL("image/jpeg", .85)};
 }
 
-function invent(c, simple) {
+// Makes up a picture, as a list of shapes to draw.
+function invent(simple) {
   const any = a => a[Math.floor(Math.random() * a.length)], rnd = (a, b) => a + Math.random() * (b - a);
-  const put = c === g ? place : (...a) => stamp(c, ...a);
+  const made = [], put = (...a) => made.push(a);
   const one = () => [any(SHAPES.slice(0, 5)), any(COLORS)];
-  c.fillStyle = PAPER; c.fillRect(0, 0, S, S);
   const u = simple ? 0 : Math.random();
   if (u < .5) {
     const r = any([rnd(36, 48), rnd(70, 110), rnd(150, 180)]);
@@ -96,7 +98,10 @@ function invent(c, simple) {
     put(...one(), 256 - dx * 125, 256 - dy * 125, 65);
     put(...one(), 256 + dx * 125, 256 + dy * 125, 65);
   }
+  return made;
 }
+// Shapes are placed one by one, so the pickers can still change the newest.
+function showShapes(made) { keep(); wipe(); for (const m of made) place(...m); }
 
 for (const s of SHAPES) {
   const b = el("button", {title: s, type: "button"});
@@ -108,14 +113,14 @@ for (const s of SHAPES) {
     x.beginPath(); x.moveTo(6, 36); x.bezierCurveTo(16, 0, 28, 52, 42, 12); x.stroke();
   } else stamp(x, s, "#1d1a2b", 24, 25, 21);
   b.append(c);
-  b.onclick = () => { shape = s; press("shapepick", b); if (s !== "brush") { keep(); restyle({kind: s}); } };
+  b.onclick = () => { shape = s; press("shapepick", b); if (s !== "brush") restyle({kind: s}); };
   $("shapepick").append(b);
 }
 COLORS.forEach((c, i) => {
   const b = el("button", {title: COLOR_NAMES[i], type: "button"}, el("span", {style: "background:" + c}));
   b.setAttribute("aria-label", COLOR_NAMES[i]);
   b.setAttribute("aria-pressed", c === color);
-  b.onclick = () => { color = c; press("colorpick", b); keep(); restyle({fill: c}); };
+  b.onclick = () => { color = c; press("colorpick", b); restyle({fill: c}); };
   $("colorpick").append(b);
 });
 function press(group, b) { for (const o of $(group).children) o.setAttribute("aria-pressed", o === b); }
@@ -142,17 +147,20 @@ pic.onpointermove = e => {
 };
 pic.onpointerup = pic.onpointercancel = () => { pen = null; };
 $("size").oninput = () => restyle({r: +$("size").value});
-$("undo").onclick = () => { last = null; const p = past.pop(); if (p) { g.putImageData(p[0], 0, 0); blank = p[1]; $("boxes").replaceChildren(); } };
+$("undo").onclick = () => { const p = past.pop(); if (p) { g.putImageData(p[0], 0, 0); [, blank, last] = p; $("boxes").replaceChildren(); } };
 $("clear").onclick = () => { keep(); wipe(); };
-$("random").onclick = () => { keep(); wipe(); invent(g); blank = false; };
+$("random").onclick = () => showShapes(invent());
 let lessons = 0;
 async function nextPicture() {
   // Beginners get one thing at a time; pairs and groups come later.
-  const all = Array.from({length: 8}, () => { const c = el("canvas", {width: S, height: S}); invent(c.getContext("2d"), lessons < 12); return c; });
-  const {pick} = await api("curious", {pictures: all.map(pixels)});
-  keep(); wipe();
-  g.drawImage(all[pick], 0, 0);
-  blank = false;
+  const all = Array.from({length: 8}, () => invent(lessons < 12));
+  const draft = el("canvas", {width: S, height: S}), c = draft.getContext("2d");
+  const {pick} = await api("curious", {pictures: all.map(made => {
+    c.fillStyle = PAPER; c.fillRect(0, 0, S, S);
+    for (const m of made) stamp(c, ...m);
+    return pixels(draft);
+  })});
+  showShapes(all[pick]);
 }
 $("curious").onclick = run(async () => {
   await nextPicture();
@@ -220,7 +228,15 @@ $("describe").onclick = run(async () => {
   heard(r, view);
 });
 
+// Learning takes a second or two, so show it and ignore a second press.
+let busy = false;
 $("say").onsubmit = run(async () => {
+  if (busy) return;
+  const b = $("say").querySelector("button");
+  busy = true; b.disabled = true; b.textContent = "Thinking…";
+  try { await speak(); } finally { busy = false; b.disabled = false; b.textContent = "Say"; }
+});
+async function speak() {
   const text = $("text").value.trim(), mode = document.querySelector("[name=mode]:checked").value, view = shot();
   if (!text) return note("Write a sentence in the box first.");
   $("boxes").replaceChildren();
@@ -245,7 +261,7 @@ $("say").onsubmit = run(async () => {
     note(r.boxes.length ? "It points at the picture." : r.known.length ? "It looks, but sees nothing like that here." : "It does not know any of these words.");
   }
   $("text").value = "";
-});
+}
 
 /* ---------- mind ---------- */
 const MEANS = {color: "a color", kind: "a kind of thing", size: "a size", place: "a place in the picture",
