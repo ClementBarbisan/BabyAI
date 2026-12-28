@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>First words</title>
+<style>
+:root{color-scheme:light;--ink:#1d1a2b;--soft:#625d75;--line:#d9d5e3;--sun:#ffc933;--night:#231942;--coral:#d63c2f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{white-space:nowrap;min-height:44px;padding:0 16px;border:2px solid var(--ink);border-radius:10px;background:#fff;cursor:pointer;font-weight:600}
+button:hover{background:#f3f0fa}
+button.main{background:var(--ink);color:#fff}button.main:hover{background:#3a3452}
+button.plain{border-color:transparent;text-decoration:underline;padding:0 8px;background:none}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #2f6fed;outline-offset:2px}
+input[type=text]{min-height:44px;padding:0 12px;border:2px solid var(--line);border-radius:10px;background:#fff;width:100%}
+header{background:var(--sun);padding:18px max(3vw,16px);display:flex;flex-wrap:wrap;gap:4px 28px;align-items:baseline}
+h1{margin:0;font-size:32px;line-height:1.05;letter-spacing:-.02em}
+h2{font-size:19px;margin:0 0 10px}
+header p{margin:0;flex:1 1 280px}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:calc(100vh - 80px)}
+#left{padding:20px max(3vw,16px);display:grid;gap:22px;align-content:start}
+#studio{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:14px}
+.next{display:grid;gap:8px;align-content:start}.next button{padding:0 8px}.next label{display:flex;gap:8px;align-items:center;font-size:15px;line-height:1.25;cursor:pointer}.next input{flex:none}
+#text{border-color:var(--ink)}
+.stage{position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;background:#dcdcdc;align-self:start}
+.stage canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#boxes i{position:absolute;border:4px solid var(--coral);border-radius:8px;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tools{display:grid;gap:12px;align-content:start}
+.pick button{width:44px;padding:0;display:grid;place-items:center;border-color:var(--line)}
+.pick button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.pick svg{width:24px;height:24px}
+.pick span{width:24px;height:24px;border-radius:50%;border:1px solid #0003}
+#log{height:260px;overflow-y:auto;margin-top:12px;border-block:2px solid var(--line);padding:12px 2px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:9px 13px;border-radius:14px;background:#efecf7;align-self:flex-start;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--ink);color:#fff}
+.msg.note{background:none;color:var(--soft);padding:0 4px;font-size:15px}
+.msg b{font-size:19px}.msg small{display:block;color:var(--soft);font-size:14px}
+.msg.me small{color:#d5d0e6}
+.msg img{width:56px;height:56px;border-radius:8px;float:right;margin-left:10px}
+.msg .row{margin-top:6px}.msg .row button{min-height:44px;padding:0 12px}
+.modes{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px}
+.modes label{display:flex;gap:7px;align-items:center;min-height:44px;cursor:pointer;font-weight:600}
+input[type=radio],input[type=checkbox]{width:20px;height:20px;accent-color:var(--ink)}
+form.say{display:flex;gap:8px}
+#mind{background:var(--night);color:#fff;padding:20px max(3vw,16px);display:grid;gap:14px;align-content:start;grid-template-rows:auto auto minmax(340px,54vh)}
+#mind h2{margin:0}
+#mind button{border-color:#fff;background:none}#mind button:hover{background:#ffffff1f}
+#mind button.plain{border-color:transparent}
+#mind input[type=checkbox]{accent-color:var(--sun)}
+#mind :focus-visible,#mind canvas:focus-visible{outline-color:var(--sun)}
+#mind label{display:flex;gap:7px;align-items:center;min-height:44px;cursor:pointer}
+.space{position:relative}
+.space canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#none{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;pointer-events:none}
+#card{background:#fff;color:var(--ink);border-radius:14px;padding:14px}
+#card[hidden],#none[hidden]{display:none}
+#card h3{margin:0;font-size:24px;overflow-wrap:anywhere}#card p{margin:4px 0 8px}
+#card img{width:64px;height:64px;border-radius:8px;float:right;margin-left:10px}
+#mind #card button{border-color:var(--line);min-height:44px;padding:0 10px;font-weight:500}
+#mind #card button:hover{background:#efecf7}
+#counts{margin:0;color:#d9d1f0}
+#shapes{margin:0;padding:0;list-style:none;display:grid;gap:4px;color:#d9d1f0}
+#gemma{border-top:1px solid #ffffff44;padding-top:14px}
+#gemma p{margin:6px 0;max-width:65ch;white-space:pre-line}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){#studio{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.next button{white-space:normal}}
+</style>
+</head>
+<body>
+<header>
+  <h1>First words</h1>
+  <p>This learner began with no language at all. It knows only what people show it and tell it, in whatever language you speak.</p>
+</header>
+<main>
+<div id="left">
+  <section aria-label="Picture and conversation">
+    <h2>Show it a picture</h2>
+    <div id="studio">
+      <div class="stage"><canvas id="pic" width="512" height="512" aria-label="Picture shown to the learner. Click to place the chosen shape."></canvas><div id="boxes"></div></div>
+      <div class="next">
+        <button id="random">Surprise picture</button>
+        <button id="curious">Let it choose</button>
+        <button id="describe">What do you see?</button>
+        <label><input type="checkbox" id="auto" checked> New picture after each sentence</label>
+      </div>
+    </div>
+    <div class="modes" role="radiogroup" aria-label="What your sentence is for">
+      <label><input type="radio" name="mode" value="tell" checked> Tell it</label>
+      <label><input type="radio" name="mode" value="ask"> Ask it</label>
+      <label><input type="radio" name="mode" value="find"> Have it point</label>
+    </div>
+    <form class="say" id="say"><input type="text" id="text" maxlength="300" autocomplete="off" aria-label="Your sentence" autofocus><button class="main">Say</button></form>
+    <div id="log" role="log" aria-live="polite" tabindex="0" aria-label="Conversation"></div>
+  </section>
+  <section aria-label="Draw your own">
+    <h2>Draw your own</h2>
+    <div class="tools">
+      <div class="row pick" id="shapepick" role="group" aria-label="Shape"></div>
+      <div class="row pick" id="colorpick" role="group" aria-label="Color"></div>
+      <label>Size <input id="size" type="range" min="28" max="190" value="80" style="width:100%"></label>
+      <div class="row">
+        <button id="undo">Undo</button><button id="clear">Clear</button>
+        <button id="upload">Photo</button><input id="file" type="file" accept="image/*" hidden>
+      </div>
+    </div>
+  </section>
+</div>
+<section id="mind" aria-label="What it has learned">
+  <div>
+    <h2>Its web of words</h2>
+    <p id="counts"></p>
+  </div>
+  <div class="row" id="filters" style="gap:4px 18px"></div>
+  <div class="space">
+    <canvas id="graph" tabindex="0" aria-label="3D graph of words. Drag or use arrow keys to rotate, scroll or plus and minus to zoom, click a word for details."></canvas>
+    <div id="none"><p>No words yet.<br>Tell it something about a picture and its first words appear here.</p></div>
+  </div>
+  <div id="card" hidden></div>
+  <div class="row">
+    <input type="text" id="search" placeholder="Look up in graph" aria-label="Look up a word in the graph" list="wordlist" style="width:200px;color:var(--ink)"><datalist id="wordlist"></datalist>
+    <button id="fit">Reset view</button>
+  </div>
+  <div><h2>Sentence shapes it uses</h2><ul id="shapes"></ul></div>
+  <div id="gemma">
+    <h2>Gemma's notes for you</h2>
+    <p>Gemma can look at what the learner knows and advise you. The learner never hears it: only people teach.</p>
+    <button id="observe">Get advice from Gemma</button>
+    <p id="note" aria-live="polite"></p>
+  </div>
+  <div><button class="plain" id="forget">Start over with an empty mind</button></div>
+</section>
+</main>
+<script src="/graph.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
