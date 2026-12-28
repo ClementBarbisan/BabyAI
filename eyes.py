@@ -7,8 +7,9 @@ import numpy as np
 
 # Each sense and how many numbers it produces. "relation" and "compare" are
 # measured between two things, in the order a sentence mentions them.
-SENSES = {"color": 3, "kind": 10, "size": 1, "place": 2, "count": 1}
+SENSES = {"color": 3, "kind": 10, "size": 1, "place": 2, "count": 1, "motion": 7}
 PAIR_SENSES = {"relation": 2, "compare": 1}
+STILL = [0.0] * SENSES["motion"]
 
 
 def to_lab(rgb):
@@ -66,6 +67,8 @@ def _measure(lab, mask):
     bins = ((np.arctan2(ys - cy, xs - cx) + np.pi) / (2 * np.pi) * 48).astype(int) % 48
     outline = np.zeros(48)
     np.maximum.at(outline, bins, r)
+    edge = np.flatnonzero(outline)       # tiny things leave some directions empty
+    rim = np.interp(np.arange(48), edge, outline[edge], period=48)
     waves = np.abs(np.fft.rfft(outline / outline.mean())) / 48
     fill = area / (np.pi * r.max() ** 2)
     ev = np.linalg.eigvalsh(np.cov(np.stack([ys, xs])) + np.eye(2) * 0.1)
@@ -81,26 +84,81 @@ def _measure(lab, mask):
         "size": [float(np.log2(area / (h * w)))],
         "place": [(cx / w - 0.5) * 3, (cy / h - 0.5) * 3],
         "box": [xs.min() / w, ys.min() / h, (xs.max() + 1) / w, (ys.max() + 1) / h],
+        "rim": rim / rim.mean(),
     }
 
 
-def look(rgb):
-    """rgb: HxWx3 uint8. Returns a list of things; alike things are grouped
-    and counted. A busy photo is seen as one single thing."""
+def _turned(a, b):
+    """Degrees the outline turned from a to b. Round things never seem to."""
+    if min(a.std(), b.std()) < .06:
+        return 0.0
+    match = np.fft.irfft(np.conj(np.fft.rfft(a)) * np.fft.rfft(b), 48)
+    near = np.arange(-5, 6)              # further than that, a star looks alike again
+    i = near[match[near].argmax()]
+    lo, mid, hi = match[i - 1], match[i], match[(i + 1) % 48]
+    bend = lo - 2 * mid + hi
+    return 7.5 * float(i + (.5 * (lo - hi) / bend if bend < 0 else 0))
+
+
+def _motion(thing, frames):
+    """Follow one thing through the frames and sum up how it moved."""
+    track, now = [], thing
+    for seen in frames:
+        far = lambda m: (np.linalg.norm(np.subtract(m["color"], now["color"]))
+                         + np.linalg.norm(np.subtract(m["place"], now["place"])))
+        best = min(seen, key=far, default=None)
+        if best is not None and far(best) < 1.2:
+            now = best
+            track.append(best)
+    if len(track) < 3:
+        return STILL
+    # Where it is and how big, over the whole time and not just at the start.
+    before = {s: thing[s] for s in ("place", "size")}
+    for s in before:
+        thing[s] = list(np.mean([m[s] for m in track], 0))
+    xy = np.array([m["place"] for m in track]) / 3      # share of the picture
+    net = xy[-1] - xy[0]
+    # How far it went only to come back, and whether that was up or down.
+    extra = np.maximum(np.abs(np.diff(xy, axis=0)).sum(0) - np.abs(net) - .02, 0)
+    arch = xy[:, 1].mean() - xy[[0, -1], 1].mean()
+    grown = track[-1]["size"][0] - track[0]["size"][0]
+    turn = abs(sum(_turned(a["rim"], b["rim"]) for a, b in zip(track, track[1:])))
+    soft = lambda v, full: float(2 * np.tanh(v / full))   # which way matters more than how far
+    out = [soft(net[0], .12), soft(net[1], .12), soft(extra[0], .2), soft(extra[1], .2),
+            soft(arch, .1), soft(grown, .8), soft(max(turn - 15, 0), 60)]
+    if np.linalg.norm(out) < .5:        # it only seemed to move
+        thing.update(before)
+        return STILL
+    return out
+
+
+def _parts(rgb, least=.003):
+    """Everything that stands out from a plain background, measured.
+    Returns None for a busy picture."""
     lab = to_lab(rgb)
     h, w = lab.shape[:2]
     border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
     ground = np.median(border, 0)
-    plain = (np.linalg.norm(border - ground, axis=1) < 10).mean() > 0.75
-    parts = []
-    if plain:
-        mask = np.linalg.norm(lab - ground, axis=2) > 10
-        parts = [p & mask for p in _components(_shift_or(mask))]
-        parts = [p for p in parts if p.sum() > h * w * 0.003]
-    if not plain or len(parts) > 12:
-        parts = [np.ones((h, w), bool)]
+    if (np.linalg.norm(border - ground, axis=1) < 10).mean() <= 0.75:
+        return None
+    mask = np.linalg.norm(lab - ground, axis=2) > 10
+    parts = [p & mask for p in _components(_shift_or(mask))]
+    parts = [p for p in parts if p.sum() > h * w * least]
+    return [_measure(lab, p) for p in parts] if len(parts) <= 12 else None
+
+
+def look(rgb, frames=None):
+    """rgb: HxWx3 uint8. Returns a list of things; alike things are grouped
+    and counted. A busy photo is seen as one single thing. frames: the same
+    picture at later moments, if it moves (may be smaller)."""
+    parts = _parts(rgb)
+    if parts is None:
+        parts, frames = [_measure(to_lab(rgb), np.ones(rgb.shape[:2], bool))], None
+    later = [f for f in (_parts(f, .001) for f in frames or []) if f]
+    for m in parts:
+        m["motion"] = _motion(m, later) if later else STILL
     groups = []
-    for m in (_measure(lab, p) for p in parts):
+    for m in parts:
         for g in groups:
             a = g[0]
             near = lambda s: np.linalg.norm(np.subtract(a[s], m[s]))
@@ -112,7 +170,7 @@ def look(rgb):
     out = []
     for g in groups:
         thing = {s: [float(v) for v in np.mean([m[s] for m in g], 0)]
-                 for s in ("color", "kind", "size", "place")}
+                 for s in ("color", "kind", "size", "place", "motion")}
         thing["count"] = [float(min(len(g), 7))]
         thing["boxes"] = [[float(v) for v in m["box"]] for m in g]
         out.append(thing)

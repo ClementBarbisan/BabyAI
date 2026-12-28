@@ -13,17 +13,27 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-from eyes import PAIR_SENSES, SENSES, between
+from eyes import PAIR_SENSES, SENSES, STILL, between
 
 ALL = {**SENSES, **PAIR_SENSES}
 ANCHORS = ("color", "kind")   # the senses that tell one thing from another
 FLOOR = {"color": .02, "kind": .03, "size": .05, "place": .05, "count": .02,
+         "motion": .08,
          "relation": .04, "compare": .05}
 BLANK = "___"
+MARK = "·"    # "bo·2" is the second meaning of "bo"; people never see the mark
 
 
 def words_of(text):
     return re.findall(r"\w+(?:-\w+)*['’]?", text.lower())[:40]
+
+
+def plain(w):
+    return w.split(MARK)[0]
+
+
+def moving(thing):
+    return float(np.linalg.norm(thing["motion"])) > .8
 
 
 class Brain:
@@ -32,11 +42,17 @@ class Brain:
         self.memories = []    # {words, things|None, weight, thumb}
         self.rejected = []    # {words, things}: "no, that's wrong"
         self.exchanges = []   # {q, things, a, weight}
+        self.checks = []      # {word, things, yes}: its own questions, answered
         if path and os.path.exists(path):
             with open(path, encoding="utf-8") as f:
                 d = json.load(f)
             self.memories, self.rejected, self.exchanges = (
                 d["memories"], d["rejected"], d["exchanges"])
+            self.checks = d.get("checks", [])
+            # Memories from before it could see movement.
+            for m in itertools.chain(self.memories, self.rejected, self.exchanges, self.checks):
+                for t in m["things"] or []:
+                    t.setdefault("motion", list(STILL))
         self.learn()
 
     def save(self):
@@ -46,7 +62,7 @@ class Brain:
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"memories": self.memories, "rejected": self.rejected,
-                       "exchanges": self.exchanges}, f)
+                       "exchanges": self.exchanges, "checks": self.checks}, f)
         os.replace(tmp, self.path)
 
     # ---------------------------------------------------------- experiences
@@ -67,14 +83,58 @@ class Brain:
         self.exchanges.append({"q": words_of(question), "things": things or None,
                                "a": words_of(answer), "weight": weight})
 
+    def check(self, word, things, yes):
+        """A person answered its question "red?". yes=None: a silly question."""
+        self.checks.append({"word": plain(word), "things": things, "yes": yes})
+        self.learn()
+
     # ------------------------------------------------------------- learning
     def learn(self):
         self.lexicon = {}     # word -> {sense, mean, var, n, score, strength}
-        seen = [m for m in self.memories if m["things"]]
+        self.sharp = {}       # (word, sense) -> how well that meaning predicts
+        self.options = {}     # word -> every meaning it still considers
+        self.split = {}       # word -> its tokens, when it has two meanings
+        self.bad, self.no = {}, defaultdict(list)
+        self.eps = [{**m, "words": list(m["words"]), "check": False} for m in self.memories]
+        for c in self.checks:
+            if c["yes"]:
+                self.eps.append({"words": [c["word"]], "things": c["things"], "weight": 1.0,
+                                 "thumb": None, "check": True})
+            elif c["yes"] is False:
+                self.no[c["word"]] += c["things"]
+        seen = [m for m in self.eps if m["things"]]
         self._background(seen)
+        evidence = self._study(seen)
+        found = self._two_meanings(evidence, seen)
+        while found:
+            for w, by_ep in found.items():
+                for k, second in by_ep.items():
+                    if second:
+                        seen[k]["words"] = [w + MARK + "2" if o == w else o for o in seen[k]["words"]]
+            self._study(seen)
+            fake = [w for w in found if not {w, w + MARK + "2"} <= set(self.lexicon)
+                    or self.same_meaning(w, w + MARK + "2")]
+            if not fake:
+                break
+            # Only one half made sense after all: put those words back together.
+            for m in seen:
+                m["words"] = [plain(w) for w in m["words"]]
+            found = {w: v for w, v in found.items() if w not in fake}
+            if not found:
+                self._study(seen)
+        self.split = {w: [w, w + MARK + "2"] for w in found}
+        self._blame()
+        self._grammar()
+        if self.split:
+            for m in self.eps:
+                m["words"] = self.resolve(m["words"], m["things"])
+            self._grammar()
+
+    def _study(self, seen):
+        """Settle on what each word means, a few rounds of better guesses."""
         for step in range(6):
             evidence, rivals = self._gather(seen)
-            contexts = self._contexts() if step else {}
+            contexts = self._contexts() if step or self.lexicon else {}
             new = {}
             for w, by_sense in evidence.items():
                 entry = self._meaning(w, by_sense, contexts, rivals[w])
@@ -85,25 +145,121 @@ class Brain:
             for s in ALL:
                 vs = [e["var"] for e in new.values() if e["sense"] == s and e["n"] >= 3]
                 if len(vs) >= 2:
-                    self.typical[s] = np.maximum(np.mean(vs, 0), FLOOR[s])
+                    # One vague verb ("goes") must not make the exact ones vague.
+                    middle = np.median if s == "motion" else np.mean
+                    self.typical[s] = np.maximum(middle(vs, 0), FLOOR[s])
                     if s != "count":
                         self.grain[s] = self.typical[s]
             self._usual = {}
         self.by_sense = defaultdict(list)
         for w, e in self.lexicon.items():
             self.by_sense[e["sense"]].append(w)
-        self._blame()
-        self._grammar()
+        return evidence
+
+    def _two_meanings(self, evidence, seen):
+        """Words whose uses fall into two clear groups that no single meaning
+        covers. Returns {word: {episode: is it the second meaning?}}."""
+        found = {}
+        for w, by_sense in evidence.items():
+            eps = sorted({k for tid, k, p, W in by_sense["color"]})
+            if len(eps) < 6 or seen[eps[0]]["check"]:
+                continue
+            at = {k: i for i, k in enumerate(eps)}
+            # A sense is spoken for when other words cover it for all in view.
+            taken = []
+            for k in eps:
+                by = Counter(self.lexicon[o]["sense"] for o in seen[k]["words"] if o != w and o in self.lexicon)
+                taken.append({s for s, n in by.items() if n >= len(seen[k]["things"]) or s in PAIR_SENSES})
+            ideas, about = [], []
+            single = np.full(len(eps), -3.0)
+            for s, rows in by_sense.items():
+                if len(rows) < 3:
+                    continue
+                x = self.X[s][[i[0] for i in rows]]
+                ep = np.array([at[i[1]] for i in rows])
+                known = self.usual_all(s)[[i[0] for i in rows]]
+                part = np.log([i[2] for i in rows])
+                free = np.array([s not in taken[e] for e in ep])
+
+                def per_ep(mean, var):
+                    gain = np.where(free, np.clip(self._logp(x, mean, var, ALL[s]) - known, -3, 4) + part, -3)
+                    out = np.full(len(eps), -3.0)
+                    np.maximum.at(out, ep, gain)
+                    return out
+                e = self.lexicon.get(w)
+                if e and e["sense"] == s:
+                    single = per_ep(e["mean"], e["var"])
+                picks = np.flatnonzero(free)
+                for c in picks[::max(1, len(picks) // 30)]:
+                    ideas.append(per_ep(x[c], self.typical[s] * 1.6))
+                    about.append((s, x[c]))
+            if len(ideas) < 2:
+                continue
+            G = np.array(ideas)
+            # A meaning that already covers nearly every use needs no second.
+            if (single > 0).mean() > .85:
+                continue
+            alone = max(single.sum(), G.sum(1).max())
+            best = None
+            for a in np.argsort(-np.maximum(G, 0).sum(1))[:15]:
+                both = np.maximum(G[a], G)
+                b = int(both.sum(1).argmax())
+                if best is None or both[b].sum() > best[0]:
+                    best = (both[b].sum(), a, b)
+            total, a, b = best
+            top = np.maximum(G[a], G[b])
+            own = min((G[a] > G[b] + 1).sum(), (G[b] > G[a] + 1).sum())
+            (sa, xa), (sb, xb) = about[a], about[b]
+            n = len(eps)
+            # Two spots or two sizes are no two meanings: any word said of
+            # everything would have them.
+            apart = sa != sb or sa in ANCHORS and ((xa - xb) ** 2 / self.typical[sa]).mean() > 8
+            if (apart and own >= max(3, .15 * n) and (top > .4).mean() >= .75 and total > .75 * n
+                    and total - alone > max(5, .6 * n) and (n >= 12 or (single > 0).mean() < .4)):
+                second = G[b] > G[a]
+                if second.sum() * 2 > len(eps):
+                    second = ~second
+                found[w] = {k: bool(second[i]) for k, i in at.items()}
+        return found
+
+    def resolve(self, words, things=None):
+        """Decide which meaning each many-sided word has here, from what is
+        in view and from the words around it."""
+        words = [plain(w) for w in words]
+        spots = [i for i, w in enumerate(words) if w in self.split][:5]
+        if not spots:
+            return words
+        best = None
+        for pick in itertools.product((0, 1), repeat=len(spots)):
+            ws = list(words)
+            for i, k in zip(spots, pick):
+                ws[i] = self.split[words[i]][k]
+            score = .7 * sum(self._flow(ws[:i], w) for i, w in enumerate(ws + ["$"]))
+            if things:
+                a = self.align(ws, things)
+                score += a["score"] if a else -6
+            if best is None or score > best[0]:
+                best = (score, ws)
+        return best[1]
 
     def _background(self, seen):
         """What is usually in view, whatever is being said."""
         self.bg, self.common, self.typical, self.grain, self._usual = {}, {}, {}, {}, {}
+        # Everything ever in view, once, so that words can point into it.
+        self.X, self.row, self.pair_row = {}, {}, {}
+        things, pairs = [], []
+        for k, m in enumerate(seen):
+            for g, t in enumerate(m["things"]):
+                self.row[k, g] = len(things)
+                things.append(t)
+            for a, b in itertools.permutations(range(len(m["things"])), 2):
+                self.pair_row[k, a, b] = len(pairs)
+                pairs.append(between(m["things"][a], m["things"][b]))
         for s, d in ALL.items():
-            if s in SENSES:
-                x = np.array([t[s] for m in seen for t in m["things"]]).reshape(-1, d)
-            else:
-                x = np.array([between(a, b)[s] for m in seen
-                              for a, b in itertools.permutations(m["things"], 2)]).reshape(-1, d)
+            x = np.array([t[s] for t in (things if s in SENSES else pairs)], float).reshape(-1, d)
+            self.X[s] = x
+            if s in SENSES:      # pictures it chose to ask about are not "usual"
+                x = x[:sum(len(m["things"]) for m in seen if not m["check"])]
             mean = x.mean(0) if len(x) else np.zeros(d)
             prior = .5 if s in ("relation", "kind") else 1.0
             var = (((x - mean) ** 2).sum(0) + 4 * prior) / (len(x) + 4)
@@ -129,6 +285,24 @@ class Brain:
                                      - math.log(len(refs) + 4))
         return self._usual[key]
 
+    def usual_all(self, s):
+        """The same for everything ever in view, in one go."""
+        if s not in self._usual:
+            x, refs = self.X[s], self.common[s]
+            broad = self._logp(x, *self.bg[s], ALL[s]) + math.log(4)
+            c = min(1, 3 / ALL[s])
+            if len(refs):
+                scale = np.sqrt(self.grain[s])
+                a, b = x / scale, refs / scale
+                sq = (a * a).sum(1)[:, None] + (b * b).sum(1) - 2 * a @ b.T
+                near = -.5 * c * (np.maximum(sq, 0) + np.log(self.grain[s]).sum())
+                top = np.maximum(near.max(1), broad)
+                total = top + np.log(np.exp(near - top[:, None]).sum(1) + np.exp(broad - top))
+            else:
+                total = broad
+            self._usual[s] = total - math.log(len(refs) + 4)
+        return self._usual[s]
+
     def _gather(self, seen):
         """For each word: what was in view each time it was said, and which
         better-established words in the sentence already carry a meaning."""
@@ -143,38 +317,48 @@ class Brain:
                     # The rest of the sentence hints at which thing is meant.
                     p = 1 / len(things) if own is None else \
                         .85 if g == own else .15 / (len(things) - 1)
-                    for s in SENSES:
-                        ev[w][s].append((t[s], k, p, W))
+                    ev[w]["color"].append((self.row[k, g], k, p, W))
                 if a and len(a["order"]) >= 2:
-                    pair = between(things[a["order"][0]], things[a["order"][1]])
-                    for s in PAIR_SENSES:
-                        ev[w][s].append((pair[s], k, 1.0, W))
+                    pair = self.pair_row[k, a["order"][0], a["order"][1]]
+                    ev[w]["relation"].append((pair, k, 1.0, W))
             one = len(things) == 1
             for w in set(words):
                 mine = self.lexicon.get(w, {"score": 0, "sense": None})
+                # The surer word keeps the meaning, unless this one would say
+                # it more precisely ("goes left": left is the exact one).
                 taken = {self.lexicon[o]["sense"] for o in set(words) if o != w and o in self.lexicon
-                         and (self.lexicon[o]["score"] > mine["score"] or mine["sense"] is None)}
+                         and (self.lexicon[o]["score"] > mine["score"] or mine["sense"] is None)
+                         and self.sharp.get((w, self.lexicon[o]["sense"]), 0)
+                         < self.sharp.get((o, self.lexicon[o]["sense"]), 0) + .25}
                 rivals[w][0] += one
                 for s in taken:
                     if one == (s in SENSES):
                         rivals[w][1][s] += 1
                 rivals[w][1]["two"] += not one
+        # The senses of a thing share one list, and so do those of a pair.
+        for by in ev.values():
+            for s in SENSES:
+                by[s] = by["color"]
+            if "relation" in by:
+                for s in PAIR_SENSES:
+                    by[s] = by["relation"]
         return ev, rivals
 
     def _meaning(self, w, by_sense, contexts, rival):
         votes = self._syntax_votes(w, contexts)
-        best = None
+        found, ideas, ready, refused = {}, [], {}, self.no.get(plain(w), ())
         for s, items in by_sense.items():
             d = ALL[s]
-            x = np.array([i[0] for i in items], float)
-            _, ep = np.unique([i[1] for i in items], return_inverse=True)
-            prior = np.array([i[2] for i in items], float)
-            W = np.array([i[3] for i in items], float)
+            if id(items) not in ready:
+                tid, eps, prior, W = (np.array(c) for c in zip(*items))
+                ready[id(items)] = tid, np.unique(eps, return_inverse=True)[1], prior, W
+            tid, ep, prior, W = ready[id(items)]
+            x = self.X[s][tid]
             alone = prior > .99
             weight = np.bincount(ep, W * prior)      # one per time it was said
             n = weight.sum()
             v0 = self.typical[s]
-            usual = np.array([self.usual(s, v) for v in x])
+            usual = self.usual_all(s)[tid]
             r = W * prior * np.where(alone | (alone.sum() < 2), 1, .05)
             for _ in range(4):
                 # Leave-one-out: would the *other* uses of the word have
@@ -194,6 +378,7 @@ class Brain:
                 r = W * like / per_ep[ep]
             total = float((np.log(per_ep) * weight).sum())
             vote = votes.get(s, 0)
+            self.sharp[w, s] = total / n
             # Mutual exclusivity: if another word here already means this,
             # this one probably means something else.
             seen_n = rival[1]["two"] if s in PAIR_SENSES else rival[0]
@@ -202,17 +387,30 @@ class Brain:
             told = rival[0] + rival[1]["two"]
             if s in SENSES and told >= 3 and rival[1]["two"] / told > .9:
                 total *= .6
-            score = total * (1 - share) + 2 * vote + .02 * len(w)
+            score = total * (1 - share) + 2 * vote + .02 * len(plain(w))
+            rs = r.sum()
+            mean = (r[:, None] * x).sum(0) / rs
+            var = np.maximum(((r[:, None] * (x - mean) ** 2).sum(0) + 1.5 * v0) / (rs + 1.5), FLOOR[s])
+            # A person said the word does not fit these: which meanings would
+            # have led it to expect a yes?
+            wrong = sum(3 * math.exp(-self._off(s, t[s], mean, var) / 2) for t in refused) if s in SENSES else 0
+            if share < .7:
+                ideas.append([s, mean, var, score, wrong])
             usable = (total / n > .35 and score > 1.0 and share < .7) or (
                 vote > .6 and total / n > -.5 and n < 4 and share < .7)
-            if usable and (best is None or score > best["score"]):
-                rs = r.sum()
-                mean = (r[:, None] * x).sum(0) / rs
-                var = ((r[:, None] * (x - mean) ** 2).sum(0) + 1.5 * v0) / (rs + 1.5)
-                best = {"sense": s, "mean": mean, "var": np.maximum(var, FLOOR[s]),
+            if usable:
+                found[s] = {"sense": s, "mean": mean, "var": var,
                         "n": float(n), "score": score,
                         "strength": 1 - math.exp(-max(score, .3) / 4)}
-        return best
+        # A "no" moves trust from one idea to another. It never says that the
+        # word means nothing, so the least surprised idea loses nothing.
+        least = min((i[4] for i in ideas if i[3] > .4), default=0)
+        for i in ideas:
+            i[3] -= max(i[4] - least, 0)
+            if i[0] in found:
+                found[i[0]]["score"] = i[3]
+        self.options[w] = [i[:4] for i in ideas if i[3] > .4]
+        return max(found.values(), key=lambda e: e["score"], default=None)
 
     def _tag(self, w):
         e = self.lexicon.get(w)
@@ -220,7 +418,9 @@ class Brain:
 
     def _contexts(self):
         ctx = defaultdict(lambda: defaultdict(Counter))
-        for m in self.memories:
+        for m in self.eps:
+            if m["check"]:
+                continue
             tags = ["^"] + [self._tag(w) for w in m["words"]] + ["$"]
             for i, w in enumerate(m["words"]):
                 ctx[(tags[i], tags[i + 2])][tags[i + 1]][w] += 1
@@ -241,6 +441,11 @@ class Brain:
     def _blame(self):
         """After a 'no', distrust the word that fitted that picture worst."""
         self.bad = defaultdict(list)
+        for w, things in self.no.items():
+            for o in (w, w + MARK + "2"):
+                s = self.lexicon.get(o, {}).get("sense")
+                if s in SENSES:
+                    self.bad[o] += [np.array(t[s]) for t in things]
         for rej in self.rejected:
             a = self.align(rej["words"], rej["things"] or [])
             fits = [(self.fit(w, rej["things"][a["owner"][i]]), w, a["owner"][i])
@@ -258,14 +463,20 @@ class Brain:
         x = np.asarray(x[s] if isinstance(x, dict) else x, float)
         score = float(np.clip(self._logp(x, e["mean"], e["var"], ALL[s])
                               - self.usual(s, x), -6, 6))
-        for b in getattr(self, "bad", {}).get(w, ()):
+        for b in self.bad.get(w, ()):
             score -= 3 * math.exp(-float(((x - b) ** 2 / e["var"]).mean()) / 2)
         return score
 
     def in_range(self, w, x):
         e = self.lexicon[w]
         x = np.asarray(x[e["sense"]] if isinstance(x, dict) else x)
-        return float(((x - e["mean"]) ** 2 / e["var"]).mean()) < 7
+        return self._off(e["sense"], x, e["mean"], e["var"]) < 7
+
+    def _off(self, s, x, mean, var):
+        """How far off a meaning something is. A movement that is wrong in one
+        way (left, not right) is wrong, however well the rest matches."""
+        far = (np.asarray(x) - mean) ** 2 / var
+        return float(far.max() / 1.7 if s == "motion" else far.mean())
 
     def applies(self, w, x):
         """True when no rival word of the same sense fits clearly better."""
@@ -320,8 +531,8 @@ class Brain:
 
     def understand(self, text, things):
         """Which things is this sentence about, and is it true of them?"""
-        words = words_of(text) if isinstance(text, str) else text
-        known = [w for w in words if w in self.lexicon]
+        words = self.resolve(words_of(text) if isinstance(text, str) else text, things)
+        known = [plain(w) for w in words if w in self.lexicon]
         if not known or not things:
             return {"known": known, "true": None, "order": []}
         a = self.align(words, things)
@@ -349,9 +560,11 @@ class Brain:
         self.follows, self.together, self.said = Counter(), Counter(), Counter()
         self.patterns = Counter()
         self.heard = set()
-        for m in self.memories:
+        for m in self.eps:
+            if m["check"]:
+                continue
             ws, W = m["words"], m["weight"]
-            self.heard.add(tuple(ws))
+            self.heard.add(tuple(map(plain, ws)))
             for a, b in zip(["^"] + ws, ws + ["$"]):
                 self.follows[(a, b)] += W
             for w in set(["^"] + ws):
@@ -417,6 +630,8 @@ class Brain:
         if not things:
             return None
         banned = {tuple(r["words"]) for r in self.rejected if r["things"] == things}
+        # If it has a word for the movement, leaving it out would be odd.
+        shown = any(moving(t) and any(self.in_range(w, t) for w in self.by_sense["motion"]) for t in things)
         best = None
         for (p, n, groups), count in self.patterns.most_common(60):
             if n > len(things) or (n < 2 and any(
@@ -427,7 +642,9 @@ class Brain:
                 score, ws = self._fill(
                     p, lambda t: pair if t[0] in PAIR_SENSES else things[order[t[1]]])
                 score = (score + .8 * math.log(count)
-                         - 4 * (len(things) - n) - 2 * (groups != len(things)))
+                         - 4 * (len(things) - n) - 2 * (groups != len(things))
+                         - 2.5 * (shown and not any(t[0] == "motion" for t in p if isinstance(t, tuple))))
+                ws = [plain(w) for w in ws]
                 if tuple(ws) not in banned and (best is None or score > best[0]):
                     best = (score, ws)
         if not best:
@@ -441,10 +658,45 @@ class Brain:
             return 0.0
         score = 0.0
         for t in things:
-            for s in ("color", "kind", "size", "count"):
+            for s in ("color", "kind", "size", "count") + ("motion",) * moving(t):
                 fits = [min(self.lexicon[w]["n"], 6) / 6 for w in self.by_sense[s] if self.in_range(w, t[s])]
                 score += 1 - max(fits, default=0)
         return score / len(things) + .1 * len(things)
+
+    def wonder(self, pictures):
+        """The one-word question ("red?") whose answer would teach it most.
+        That is where the meanings it still considers for a word disagree."""
+        best = None
+        doubt = lambda p: -(p * np.log2(p + 1e-9) + (1 - p) * np.log2(1 - p + 1e-9))
+        for w, ideas in self.options.items():
+            word = plain(w)
+            asked = [c for c in self.checks if c["word"] == word]
+            ideas = [i for i in ideas if i[0] in SENSES]
+            if not ideas or word in self.split or any(c["yes"] is None for c in asked):
+                continue
+            # Its trust in each idea, next to "this word means nothing I can see".
+            top = max(i[3] for i in ideas)
+            trust = np.exp(np.array([i[3] for i in ideas]) - top)
+            trust /= trust.sum()
+            real = 1 / (1 + math.exp(1 - top))
+            for k, things in enumerate(pictures):
+                if len(things) != 1:      # with one thing in view, a yes is clear
+                    continue
+                t = things[0]
+                fits = np.array([1 / (1 + math.exp(min(self._off(s, t[s], m, v) - 5, 50)))
+                                 for s, m, v, _ in ideas])
+                p = float((trust * fits).sum())
+                # Worth asking when each idea is sure of its answer, yet
+                # they expect different ones.
+                gain = float(doubt(p) - (trust * doubt(fits)).sum()) * real / (1 + .5 * len(asked))
+                main = ideas[int(np.argmax([i[3] for i in ideas]))][0]
+                for c in asked:           # not the same question twice
+                    near = np.subtract(c["things"][0][main], t[main]) ** 2 / self.typical[main]
+                    if near.mean() < 1:
+                        gain *= .2
+                if best is None or gain > best["gain"]:
+                    best = {"gain": gain, "pick": k, "word": word}
+        return best if best and best["gain"] > .3 else None
 
     # --------------------------------------------------------- conversation
     def _scene(self, q, things):
@@ -456,7 +708,7 @@ class Brain:
     def _answer_pattern(self, ex):
         truth, focus, other = self._scene(ex["q"], ex["things"])
         out = []
-        for w in ex["a"]:
+        for w in self.resolve(ex["a"], ex["things"]):
             e = self.lexicon.get(w)
             if not e or not ex["things"]:
                 out.append(w)
@@ -472,17 +724,18 @@ class Brain:
 
     def reply(self, text, things=None):
         """Answer the way people answered similar questions before."""
-        q = words_of(text)
+        q = self.resolve(words_of(text), things)
         if not q:
             return None
-        rarity = Counter(w for ex in self.exchanges for w in set(map(self._tag, ex["q"])))
+        asked = [self.resolve(ex["q"], ex["things"]) for ex in self.exchanges]
+        rarity = Counter(w for e in asked for w in set(map(self._tag, e)))
         weigh = lambda c: sum(n / math.sqrt(1 + rarity[w]) for w, n in c.items())
         truth, focus, other = self._scene(q, things)
         mine = Counter(map(self._tag, q))
         votes = Counter()
         closest = 0
-        for ex in self.exchanges:
-            theirs = Counter(map(self._tag, ex["q"]))
+        for ex, was in zip(self.exchanges, asked):
+            theirs = Counter(map(self._tag, was))
             sim = 2 * weigh(mine & theirs) / (weigh(mine) + weigh(theirs))
             ex_truth, pattern = self._answer_pattern(ex)
             if ex_truth != truth:
@@ -503,20 +756,17 @@ class Brain:
                                else things[other if t[1] else focus])
         else:
             ws = list(pattern)
-        return {"text": " ".join(ws), "unsure": closest < .8 or BLANK in ws}
+        return {"text": " ".join(map(plain, ws)), "unsure": closest < .8 or BLANK in ws}
 
     # ----------------------------------------------------------- inspection
     def vocabulary(self):
         heard = Counter(w for m in self.memories for w in m["words"])
         out = []
         for w, n in heard.most_common():
-            e = self.lexicon.get(w)
-            item = {"word": w, "heard": n, "sense": e["sense"] if e else None}
-            if e:
-                item["strength"] = e["strength"]
-                item["mean"] = [float(v) for v in e["mean"]]
-                item["thumb"] = self._example(w)
-            out.append(item)
+            means = [{"sense": self.lexicon[t]["sense"], "strength": self.lexicon[t]["strength"],
+                      "thumb": self._example(t)} for t in self.split.get(w, [w]) if t in self.lexicon]
+            out.append({"word": w, "heard": n, "meanings": means,
+                        **(means[0] if means else {"sense": None})})
         return out
 
     def word_orders(self):
@@ -534,41 +784,42 @@ class Brain:
             key = (*sorted((a, b)), kind)
             if a != b and w > out.get(key, 0):
                 out[key] = round(float(min(w, 1)), 3)
-        near = Counter()
+        near, said = Counter(), Counter()
         for (a, b), c in self.follows.items():
             if a != "^" and b != "$":
-                near[tuple(sorted((a, b)))] += c
+                near[tuple(sorted((plain(a), plain(b))))] += c
+        for w, c in self.said.items():
+            said[plain(w)] += c
         frames = defaultdict(Counter)
         for frame, tags in self._contexts().items():
             if isinstance(frame, tuple):
                 for who in tags.values():
                     for w, c in who.items():
-                        frames[w][frame] += c
-        words = [w for w, _ in self.said.most_common(251) if w != "^"]
+                        frames[plain(w)][frame] += c
+        words = [w for w, _ in said.most_common(251) if w != "^"]
         cos = lambda a, b: sum(a[k] * b[k] for k in a) / math.sqrt(
             sum(v * v for v in a.values()) * sum(v * v for v in b.values()))
         for w in words:
-            beside = [(c / math.sqrt(self.said[w] * self.said[p[0] if p[1] == w else p[1]]),
+            beside = [(c / math.sqrt(said[w] * said[p[0] if p[1] == w else p[1]]),
                        p[0] if p[1] == w else p[1]) for p, c in near.items() if w in p]
             for v, o in sorted(beside, reverse=True)[:3]:
                 add(w, o, "said together", v)
             alike = [(cos(frames[w], frames[o]), o) for o in words if o != w]
             for v, o in sorted(alike, reverse=True)[:2]:
-                if v > .5 and min(self.said[w], self.said[o]) >= 2:
+                if v > .5 and min(said[w], said[o]) >= 2:
                     add(w, o, "used the same way", v)
-            e = self.lexicon.get(w)
-            if e:
-                for o in self.by_sense[e["sense"]]:
-                    if o != w and self.same_meaning(w, o):
-                        add(w, o, "mean the same", 1)
+            for t in self.split.get(w, [w]):
+                for o in self.by_sense[self.lexicon[t]["sense"]] if t in self.lexicon else ():
+                    if o != t and self.same_meaning(t, o):
+                        add(w, plain(o), "mean the same", 1)
         keep = set(words)
         return [{"a": a, "b": b, "kind": k, "w": v} for (a, b, k), v in out.items()
                 if a in keep and b in keep]
 
     def _example(self, w):
-        for m in reversed(self.memories):
-            if m["thumb"] and w in m["words"] and len(m["things"]) == 1 \
+        for m in reversed(self.eps):
+            if m["thumb"] and w in m["words"] and m["things"] and len(m["things"]) == 1 \
                     and self.lexicon[w]["sense"] in SENSES and self.applies(w, m["things"][0]):
                 return m["thumb"]
-        return next((m["thumb"] for m in reversed(self.memories)
+        return next((m["thumb"] for m in reversed(self.eps)
                      if m["thumb"] and w in m["words"]), None)

@@ -20,7 +20,7 @@ An AI that starts with **no language** and learns one from you. It has no word l
 
 **Mac or Linux:** `.venv/bin/python server.py --open`
 
-Your browser opens at http://localhost:8765. Only this computer can reach it. Only one copy can run at a time.
+Your browser opens at http://localhost:8766. Only this computer can reach it. Only one copy can run at a time. Set `PORT` to use another port.
 
 ## Teach it
 
@@ -30,11 +30,14 @@ Your browser opens at http://localhost:8765. Only this computer can reach it. On
 4. Switch to **Ask it** for questions such as "what color is it". It stays silent until you teach it an answer, then uses that for new pictures.
 5. **Have it point** makes it show you what a sentence is about.
 
+6. Now and then it asks you about one word, such as "red?". Answer **Yes**, **No**, or **Odd question** for a word like "the". **Let it ask me** gets a question right away, and unticking **It may ask me questions** stops them.
+7. For verbs, make the newest shape fall, jump, spin and so on under **Draw your own**, then say "a red star jumps". After 12 lessons, some of the new pictures move by themselves.
+
 For other pictures, use **Surprise picture**, **Let it choose** (the one it understands least), or **Draw your own**, where you can also load a photo.
 
 ## The web of words
 
-The 3D graph shows the links the learner made itself: words said together, used the same way, or meaning the same. Drag to rotate, scroll to zoom, click a word for details. Arrow keys, `+` and `-` work too.
+The 3D graph shows the links the learner made itself: words said together, used the same way, or meaning the same. A word used in two ways, such as one that names both a color and a shape, can get two meanings; its card shows both. Drag to rotate, scroll to zoom, click a word for details. Arrow keys, `+` and `-` work too.
 
 ## Its memory
 
@@ -50,10 +53,10 @@ With Ollama running, **Get advice from Gemma** writes teaching tips for you. The
 
 ## How it works
 
-- `eyes.py` separates things from the background and measures color, outline, size, place, count and position relative to each other.
-- `brain.py` asks of each word: does hearing it help predict what is in view, better than chance? Word order, agreement and answers come from remembered sentences.
+- `eyes.py` separates things from the background and measures color, outline, size, place, count, position relative to each other, and movement.
+- `brain.py` asks of each word: does hearing it help predict what is in view, better than chance? If no single meaning covers a word's uses but two do, it gets both. It asks about a word when its own ideas about it expect different answers. Word order, agreement and answers come from remembered sentences.
 - `server.py` and `web/` are the page you teach it on.
-- `exam.py` tests throwaway learners with a scripted teacher. They never touch yours. It needs Pillow: `pip install pillow`, then `python exam.py`.
+- `exam.py` tests throwaway learners with a scripted teacher. They never touch yours. It needs Pillow: `pip install pillow`, then `python exam.py` (about 2 minutes).
 
 Exam results, on color and shape combinations never taught (average of 3 learners):
 
@@ -62,6 +65,10 @@ Exam results, on color and shape combinations never taught (average of 3 learner
 | English | 93% | 95% | 99% |
 | French | 29% | 97% | 99% |
 | Invented | 83% | 94% | 99% |
+| Invented, with one word for both "blue" and "star" | 56% | 94% | 99% |
+| English about moving things | 62% | 100% | 96% |
+
+Its own questions help when lessons leave room for doubt. After 18 sentences in which every circle was red, every square blue and so on, it understood 12% of the words from the sentences alone, and 92% with a yes or no question after every second one. With varied lessons, questions made no real difference.
 
 ## Built in, not learned
 
@@ -70,4 +77,6 @@ Seeing and measuring, splitting sentences at spaces, a sense that one thing has 
 ## Limits
 
 - Simple drawings on a plain background work well. A busy photo is seen as one blob of color and texture, so recognition there is weak.
-- Each word gets one meaning, about something visible. It cannot learn verbs, feelings or abstract ideas from pictures.
+- Words must be about something visible. It can learn verbs for simple movements of one thing (falling, jumping, growing), but not actions between things (pushing, giving), feelings or abstract ideas.
+- A word gets at most two meanings, and needs at least 6 uses, 3 of each, before it can get a second one.
+- It cannot see movement in a photo.

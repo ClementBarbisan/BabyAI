@@ -26,12 +26,14 @@ main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:c
 .next{display:grid;gap:8px;align-content:start}.next button{padding:0 8px}.next label{display:flex;gap:8px;align-items:center;font-size:15px;line-height:1.25;cursor:pointer}.next input{flex:none}
 #text{border-color:var(--ink)}
 .stage{position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;background:#dcdcdc;align-self:start}
+.stage #film{position:absolute;inset:0;pointer-events:none}.stage #film[hidden]{display:none}
 .stage canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 #boxes i{position:absolute;border:4px solid var(--coral);border-radius:8px;pointer-events:none}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tools{display:grid;gap:12px;align-content:start}
 .pick button{width:44px;padding:0;display:grid;place-items:center;border-color:var(--line)}
 .pick button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+#movepick button{width:auto;padding:0 12px;font-weight:500}
 .pick svg{width:24px;height:24px}
 .pick span{width:24px;height:24px;border-radius:50%;border:1px solid #0003}
 #log{height:260px;overflow-y:auto;margin-top:12px;border-block:2px solid var(--line);padding:12px 2px;display:flex;flex-direction:column;gap:10px}
@@ -80,12 +82,14 @@ form.say{display:flex;gap:8px}
   <section aria-label="Picture and conversation">
     <h2>Show it a picture</h2>
     <div id="studio">
-      <div class="stage"><canvas id="pic" width="512" height="512" aria-label="Picture shown to the learner. Click to place the chosen shape."></canvas><div id="boxes"></div></div>
+      <div class="stage"><canvas id="pic" width="512" height="512" aria-label="Picture shown to the learner. Click to place the chosen shape."></canvas><canvas id="film" width="512" height="512" hidden aria-hidden="true"></canvas><div id="boxes"></div></div>
       <div class="next">
         <button id="random">Surprise picture</button>
         <button id="curious">Let it choose</button>
         <button id="describe">What do you see?</button>
+        <button id="quiz">Let it ask me</button>
         <label><input type="checkbox" id="auto" checked> New picture after each sentence</label>
+        <label><input type="checkbox" id="mayask" checked> It may ask me questions</label>
       </div>
     </div>
     <div class="modes" role="radiogroup" aria-label="What your sentence is for">
@@ -101,6 +105,7 @@ form.say{display:flex;gap:8px}
     <div class="tools">
       <div class="row pick" id="shapepick" role="group" aria-label="Shape"></div>
       <div class="row pick" id="colorpick" role="group" aria-label="Color"></div>
+      <div class="row pick" id="movepick" role="group" aria-label="Movement"></div>
       <label>Size <input id="size" type="range" min="28" max="190" value="80" style="width:100%"></label>
       <div class="row">
         <button id="undo">Undo</button><button id="clear">Clear</button>

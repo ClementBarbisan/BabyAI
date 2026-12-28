@@ -1,7 +1,7 @@
 """Local web app for raising the learner. Run: python server.py
 
 Rule of the house: only people teach. Every call to hear / teach_answer /
-reject below is triggered by a person typing or pressing a button. Gemma can
+reject / check below is triggered by a person typing or pressing a button. Gemma can
 read about the learner, but nothing it says is ever given to the brain.
 """
 import base64
@@ -16,15 +16,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from brain import Brain
+from brain import Brain, words_of
 from eyes import look
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PORT = int(os.environ.get("PORT", 8765))
+PORT = int(os.environ.get("PORT", 8766))
 MEMORY = os.environ.get("LEARNER_MEMORY", os.path.join(HERE, "memory", "brain.json"))
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 GEMMA = os.environ.get("GEMMA_MODEL", "gemma3:4b")
-SIDE = 128
+# Same as the other apps that use Gemma here: Ollama reloads it when this changes.
+GEMMA_CONTEXT = 8192
+SIDE, SMALL = 128, 64     # a picture, and each later moment of a moving one
 THUMB = re.compile(r"data:image/(png|jpeg);base64,[A-Za-z0-9+/=]{1,60000}")
 
 brain = Brain(MEMORY)
@@ -35,17 +37,24 @@ class Bad(Exception):
     pass
 
 
+def unpack(text, side):
+    """Pixels from the browser: side x side x RGB bytes, base64."""
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except (ValueError, TypeError):
+        raise Bad("unreadable picture")
+    if len(raw) != side * side * 3:
+        raise Bad("wrong picture size")
+    return np.frombuffer(raw, np.uint8).reshape(side, side, 3)
+
+
 def see(d):
-    """Pixels from the browser: SIDE x SIDE x RGB bytes, base64."""
     if not d.get("pixels"):
         return None
-    try:
-        raw = base64.b64decode(d["pixels"], validate=True)
-    except ValueError:
-        raise Bad("unreadable picture")
-    if len(raw) != SIDE * SIDE * 3:
-        raise Bad("wrong picture size")
-    return look(np.frombuffer(raw, np.uint8).reshape(SIDE, SIDE, 3))
+    frames = d.get("frames") or []
+    if not isinstance(frames, list) or len(frames) > 12:
+        raise Bad("too many moments")
+    return look(unpack(d["pixels"], SIDE), [unpack(f, SMALL) for f in frames])
 
 
 def text_of(d, key="text"):
@@ -119,13 +128,31 @@ def teach_answer(d):
     return state()
 
 
+def check(d):
+    """A person answered a question the learner asked, such as "red?"."""
+    things, word = see(d), words_of(text_of(d, "word"))[0]
+    if not things or d.get("yes") not in (True, False, None):
+        raise Bad("that question needs a picture and an answer")
+    before = {w["word"]: w["sense"] for w in brain.vocabulary()}
+    brain.check(word, things, d.get("yes"))
+    brain.save()
+    now = state()
+    return {"learned": sorted(w["word"] for w in now["words"] if w["sense"] and w["sense"] != before.get(w["word"])),
+            **now}
+
+
 def curious(d):
-    """Of several pictures, which would the learner most like explained?"""
+    """Of several pictures, which would the learner most like explained? And
+    is there one it would rather ask about?"""
     pics = d.get("pictures")
     if not isinstance(pics, list) or not 1 <= len(pics) <= 12:
         raise Bad("pictures missing")
-    scores = [brain.curiosity(see({"pixels": p}) or []) for p in pics]
-    return {"pick": int(np.argmax(scores))}
+    seen = [see(p) or [] for p in pics if isinstance(p, dict)]
+    if len(seen) != len(pics):
+        raise Bad("pictures missing")
+    q = brain.wonder(seen) if d.get("ask") else None
+    return {"pick": int(np.argmax([brain.curiosity(t) for t in seen])),
+            "question": q and {"pick": q["pick"], "word": q["word"]}}
 
 
 def forget(_):
@@ -144,18 +171,18 @@ def observe(d):
     with lock:
         s = state()
         recent = [" ".join(m["words"]) for m in brain.memories[-15:]]
-    words = [f"{w['word']} ({w['sense'] or 'no meaning yet'}, heard {w['heard']}x)" for w in s["words"][:60]]
+    words = [f"{w['word']} ({' and '.join(m['sense'] for m in w['meanings']) or 'no meaning yet'}, heard {w['heard']}x)" for w in s["words"][:60]]
     prompt = (
         "You observe a small learning program that starts with no language and is taught only by a "
         "human, using pictures and sentences. Senses it can link words to: color, kind (shape), size, "
-        "place, count, relation (position between two things), compare.\n"
+        "place, count, motion (how it moves), relation (position between two things), compare.\n"
         f"Its words: {', '.join(words) or 'none'}\nLatest sentences people taught it: {recent}\n"
         f"Sentences heard: {s['memories']}. Question answers taught: {s['answers']}.\n\n"
         "Write to the human teacher, in the language of the taught sentences (English if none): "
         "first what it seems to have learned, then any word it probably misunderstands, then two concrete "
         "pictures and sentences the teacher could try next. Plain text, under 110 words, no markdown.")
     body = json.dumps({"model": GEMMA, "stream": False, "messages": [{"role": "user", "content": prompt}],
-                       "options": {"temperature": .3, "num_predict": 260}}).encode()
+                       "options": {"temperature": .3, "num_predict": 260, "num_ctx": GEMMA_CONTEXT}}).encode()
     req = urllib.request.Request(OLLAMA, body, {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
@@ -165,7 +192,7 @@ def observe(d):
 
 
 ROUTES = {"/api/teach": teach, "/api/describe": describe, "/api/find": find, "/api/ask": ask,
-          "/api/feedback": feedback, "/api/answer": teach_answer, "/api/curious": curious,
+          "/api/feedback": feedback, "/api/check": check, "/api/answer": teach_answer, "/api/curious": curious,
           "/api/forget": forget, "/api/state": state, "/api/observe": observe}
 
 
@@ -202,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         fn = ROUTES.get(self.path)
         size = int(self.headers.get("Content-Length") or 0)
-        if not fn or not self._local() or size > 2_000_000 \
+        if not fn or not self._local() or size > 6_000_000 \
                 or "application/json" not in (self.headers.get("Content-Type") or ""):
             return self._send(404, {"error": "not found"})
         try:

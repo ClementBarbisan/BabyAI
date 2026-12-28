@@ -32,6 +32,10 @@ FR_COL = {"red": ("rouge", "rouge"), "blue": ("bleu", "bleue"), "green": ("vert"
 ZO = dict(circle="mopa", square="keti", triangle="zilu", star="fenu", red="ra", blue="bo",
           green="gim", yellow="yas", purple="puv", black="nok", above="tupi", below="deno",
           left="lefo", right="riga", big="hum", small="nin")
+# The same language, but one word does two jobs: "bo" is blue and also star.
+TWO = {**ZO, "star": "bo"}
+MOVES = {"fall": "falls", "rise": "rises", "left": "goes left", "right": "goes right", "jump": "jumps",
+         "shake": "shakes", "grow": "grows", "shrink": "shrinks", "spin": "spins"}
 
 
 def np_en(o, art="a"):
@@ -50,7 +54,7 @@ def np_fr(o, art=("un", "une")):
     return f"{art[g == 'f']} {size}{k} {c}"
 
 
-def np_zo(o):
+def np_zo(o, ZO=ZO):
     s = f"{ZO[o['kind']]} {ZO[o['color']]}"
     if o["n"] > 1:
         return s + " " + ["", "", "dudu", "titi"][o["n"]]
@@ -58,7 +62,10 @@ def np_zo(o):
 
 
 def say(lang, sc):
-    np_ = {"english": np_en, "french": np_fr, "invented": np_zo}[lang]
+    if lang == "moving":
+        o = sc["objs"][0]
+        return np_en(o) + (" " + MOVES[o["move"]] if o.get("move") else "")
+    np_ = {"two meanings": lambda o: np_zo(o, TWO), "english": np_en, "french": np_fr, "invented": np_zo}[lang]
     if len(sc["objs"]) == 1:
         return np_(sc["objs"][0])
     a, b, r = *sc["objs"], sc["rel"]
@@ -69,6 +76,15 @@ def say(lang, sc):
         r = {"above": "au-dessus d'", "below": "au-dessous d'", "left": "à gauche d'", "right": "à droite d'"}[r]
         return f"{np_(a)} est {r}{np_(b)}"
     return f"{np_(a)} {np_(b)} {ZO[r]}"
+
+
+def still_or_moving(rng, held_out=False, two=None, plain=False):
+    """For the lessons about movement: one thing, moving two times in three."""
+    sc = scene(rng, held_out, two=False, plain=True)
+    if rng.random() < .67:
+        o = sc["objs"][0]
+        o["move"] = rng.choice([m for m in MOVES if (m, o["kind"]) != ("spin", "circle")])
+    return sc
 
 
 def scene(rng, held_out=False, two=None, plain=False):
@@ -95,6 +111,63 @@ def scene(rng, held_out=False, two=None, plain=False):
     return {"objs": [a, b], "rel": rng.choice(["above", "below", "left", "right"])}
 
 
+def step(move, t, x, y, r):
+    """Where a moving thing is at time t (0 to 1): x, y, radius, angle."""
+    ends = 40 * (t - .5)
+    if move in ("fall", "rise"):
+        return x, y + (ends if move == "fall" else -ends), r, 0
+    if move in ("left", "right"):
+        return x + (ends if move == "right" else -ends), y, r, 0
+    if move == "jump":
+        return x, y - 40 * np.sin(np.pi * t), r, 0
+    if move == "shake":
+        return x + 10 * np.sin(6 * np.pi * t), y, r, 0
+    if move == "grow":
+        return x, y, r * (1 + .7 * t), 0
+    if move == "shrink":
+        return x, y, r * (1.7 - .7 * t), 0
+    return x, y, r, 2.4 * t
+
+
+def film(sc, rng):
+    """A single thing that moves: the first picture and 8 small later ones."""
+    o = sc["objs"][0]
+    r, x, y = rng.uniform(16, 24), rng.uniform(45, 83), rng.uniform(66, 80) if o["move"] == "jump" else rng.uniform(45, 83)
+    tilt, col = rng.uniform(-.25, .25), tint(o, rng)
+    shots = []
+    for t in np.linspace(0, 1, 8):
+        a, b, q, turn = step(o["move"], t, x, y, r)
+        im = Image.new("RGB", (384, 384), (220, 220, 220))
+        shape(ImageDraw.Draw(im), o, a, b, q, tilt + turn, col, 3)
+        shots.append(im)
+    small = lambda im, side: np.array(im.resize((side, side), Image.Resampling.LANCZOS))
+    return small(shots[0], 128), [small(im, 64) for im in shots]
+
+
+def tint(o, rng):
+    return tuple(int(np.clip(v + rng.uniform(-14, 14), 0, 255)) for v in RGB[o["color"]])
+
+
+def shape(d, o, x, y, r, t, col, ss):
+    if o["kind"] == "circle":
+        d.ellipse([(x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss], fill=col)
+        return
+    n = {"square": 4, "triangle": 3, "star": 10}[o["kind"]]
+    off = t + (np.pi / 4 if n == 4 else -np.pi / 2)
+    pts = []
+    for i in range(n):
+        q = r * (.45 if n == 10 and i % 2 else 1)
+        ang = off + 2 * np.pi * i / n
+        pts.append(((x + q * np.cos(ang)) * ss, (y + q * np.sin(ang)) * ss))
+    d.polygon(pts, fill=col)
+
+
+def see(sc, rng):
+    if sc["objs"][0].get("move"):
+        return look(*film(sc, rng))
+    return look(draw(sc, rng))
+
+
 def draw(sc, rng, side=128, ss=3):
     im = Image.new("RGB", (side * ss, side * ss), (220, 220, 220))
     d = ImageDraw.Draw(im)
@@ -116,18 +189,7 @@ def draw(sc, rng, side=128, ss=3):
             spots = [(o, rng.uniform(lo, 128 - lo), rng.uniform(lo, 128 - lo), r)]
     for o, x, y, r in spots:
         t = rng.uniform(-.25, .25)
-        col = tuple(int(np.clip(v + rng.uniform(-14, 14), 0, 255)) for v in RGB[o["color"]])
-        if o["kind"] == "circle":
-            d.ellipse([(x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss], fill=col)
-            continue
-        n = {"square": 4, "triangle": 3, "star": 10}[o["kind"]]
-        off = t + (np.pi / 4 if n == 4 else -np.pi / 2)
-        pts = []
-        for i in range(n):
-            q = r * (.45 if n == 10 and i % 2 else 1)
-            ang = off + 2 * np.pi * i / n
-            pts.append(((x + q * np.cos(ang)) * ss, (y + q * np.sin(ang)) * ss))
-        d.polygon(pts, fill=col)
+        shape(d, o, x, y, r, t, tint(o, rng), ss)
     return np.array(im.resize((side, side), Image.Resampling.LANCZOS))
 
 
@@ -136,11 +198,12 @@ def mark(brain, lang, seed, n=60):
     rng = random.Random(seed)
     speak = listen = novel = 0
     samples = []
+    new = still_or_moving if lang == "moving" else scene
     for i in range(n):
-        two = i % 2 == 1
-        sc = scene(rng, held_out=True, two=two, plain=True)
+        two = i % 2 == 1 and lang != "moving"
+        sc = new(rng, held_out=True, two=two, plain=True)
         target = say(lang, sc)
-        things = look(draw(sc, rng))
+        things = see(sc, rng)
         got = brain.describe(things)
         said = got["text"] if got else ""
         right = {" ".join(target.replace("'", "' ").split())}
@@ -152,12 +215,12 @@ def mark(brain, lang, seed, n=60):
         samples.append((target, said, said in right))
         options = [(sc, things)]
         while len(options) < 4:
-            o = scene(rng, held_out=rng.random() < .5, two=two, plain=True)
+            o = new(rng, held_out=rng.random() < .5, two=two, plain=True)
             if say(lang, o) != target:
-                options.append((o, look(draw(o, rng))))
+                options.append((o, see(o, rng)))
         def belief(th):
             u = brain.understand(target, th)
-            a = brain.align(target.replace("'", "' ").split(), th)
+            a = brain.align(brain.resolve(target.replace("'", "' ").split(), th), th)
             return (bool(u["true"]), a["score"] if a else -99, rng.random())
         listen += max(options, key=lambda o: belief(o[1]))[0] is sc
     return speak / n, listen / n, novel / n, samples
@@ -191,6 +254,50 @@ def conversation(brain, lang="english"):
     return right / total
 
 
+def truth(word, sc):
+    """What a person would answer when the learner asks "red?"."""
+    o = sc["objs"][0]
+    if word in RGB:
+        return word == o["color"]
+    if word.rstrip("s") in KINDS:
+        return word.rstrip("s") == o["kind"]
+    return None      # "a?" is a silly question
+
+
+# Lessons that leave room for doubt: every circle shown is red, and so on.
+ALWAYS = {"circle": "red", "square": "blue", "triangle": "yellow", "star": "green"}
+TURNS = [4, 6, 9, 12, 18]
+
+
+def curious_one(job):
+    """The same sentences, with or without a question after every second one."""
+    seed, asks, vague = job
+    rng, other, b, rows, log = random.Random(seed), random.Random(-seed), Brain(), [], []
+    for turn in range(1, TURNS[-1] + 1):
+        sc = scene(rng, two=False, plain=True)
+        o = sc["objs"][0]
+        if vague:
+            o["color"] = ALWAYS[o["kind"]]
+        b.hear(say("english", sc), see(sc, rng))
+        q = None
+        if asks and turn % 2 == 0:
+            shown = [scene(other, two=False, plain=True) for _ in range(8)]
+            views = [see(sc, other) for sc in shown]
+            q = b.wonder(views)
+        if q:
+            yes = truth(q["word"], shown[q["pick"]])
+            log.append((q["word"], shown[q["pick"]]["objs"][0], yes))
+            b.check(q["word"], views[q["pick"]], yes)
+        if turn in TURNS:
+            right = 0
+            words = [*ALWAYS, *ALWAYS.values()] if vague else [*RGB, *KINDS]
+            for w in words:
+                e = b.lexicon.get(w)
+                right += bool(e) and e["sense"] == ("color" if w in RGB else "kind")
+            rows.append(right / len(words))
+    return rows, log
+
+
 STEPS = [0, 10, 25, 50, 100, 200]
 
 
@@ -200,19 +307,23 @@ def raise_one(job):
     rng, b, done, rows = random.Random(seed), Brain(), 0, []
     for s in STEPS:
         while done < s:
-            sc = scene(rng)
-            b.hear(say(lang, sc), look(draw(sc, rng)), learn=False)
+            sc = (still_or_moving if lang == "moving" else scene)(rng)
+            b.hear(say(lang, sc), see(sc, rng), learn=False)
             done += 1
         b.learn()
         rows.append(mark(b, lang, 100 + seed))
-    return rows, conversation(b) if lang == "english" else None
+    return rows, conversation(b) if lang == "english" else None, list(b.split)
 
 
 def main():
-    langs = ("english", "french", "invented")
+    langs = ("english", "french", "invented", "two meanings", "moving")
+    langs = [a for a in sys.argv[1:] if a in langs] or langs
     jobs = [(lang, seed) for lang in langs for seed in range(3)]
-    with Pool(max(1, min(len(jobs), (os.cpu_count() or 2) // 2))) as pool:
-        results = dict(zip(jobs, pool.map(raise_one, jobs, chunksize=1)))
+    with Pool(max(1, (os.cpu_count() or 2) * 3 // 4)) as pool:
+        waiting = pool.map_async(raise_one, jobs, chunksize=1)
+        pairs = [(seed, asks, vague) for vague in (False, True) for seed in range(12) for asks in (False, True)]
+        curious = dict(zip(pairs, pool.map(curious_one, pairs, chunksize=2)))
+        results = dict(zip(jobs, waiting.get()))
     for lang in langs:
         runs = [results[lang, seed] for seed in range(3)]
         print(f"\n{lang}: tested only on colour+shape combinations never taught")
@@ -220,6 +331,8 @@ def main():
         for i, s in enumerate(STEPS):
             print(f"  {s:7d}   {np.mean([r[0][i][0] for r in runs]):15.0%}"
                   f"   {np.mean([r[0][i][1] for r in runs]):18.0%}")
+        doubles = sorted({w for r in runs for w in r[2]})
+        print("  words it gave two meanings:", ", ".join(doubles) or "none")
         if "--show" in sys.argv:
             for i in (2, 3, 5):
                 print(f"  after {STEPS[i]} lessons:")
@@ -228,6 +341,18 @@ def main():
         if lang == "english":
             print(f"  questions about new pictures, after 12 taught answers: "
                   f"{np.mean([r[1] for r in runs]):.0%}")
+    print("\nasking its own questions (one-click yes or no) after every second sentence:")
+    print("words with the right kind of meaning")
+    print("               varied lessons             circles always red, etc.")
+    print("  sentences   only listens   also asks   only listens   also asks")
+    for i, n in enumerate(TURNS):
+        print(f"  {n:9d}" + "".join(
+            f"   {np.mean([curious[s, a, v][0][i] for s in range(12)]):{9 if a else 12}.0%}"
+            for v in (False, True) for a in (False, True)))
+    if "--show" in sys.argv:
+        for v in (False, True):
+            for s in range(3):
+                print("  asked:", *(f"{w}? ({o['color']} {o['kind']}: {y})" for w, o, y in curious[s, True, v][1]))
 
 
 if __name__ == "__main__":

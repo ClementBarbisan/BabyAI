@@ -26,7 +26,9 @@ const pic = $("pic"), g = pic.getContext("2d", {willReadFrequently: true}), S = 
 const COLORS = ["#d63031", "#2d5ad2", "#28a046", "#f5cd28", "#8c3caa", "#f08020", "#1e1e1e", "#ffffff"];
 const COLOR_NAMES = ["red", "blue", "green", "yellow", "purple", "orange", "black", "white"];
 const SHAPES = ["circle", "square", "triangle", "star", "heart", "brush"];
-let shape = "circle", color = COLORS[0], past = [], blank = true;
+// How the newest shape can move. The learner never sees these names, only pictures.
+const MOVES = ["still", "fall", "rise", "left", "right", "jump", "shake", "grow", "shrink", "spin"];
+let shape = "circle", color = COLORS[0], move = "still", past = [], blank = true;
 let last = null;   // the newest shape, so the pickers can still change it
 
 function path(c, kind, x, y, r) {
@@ -45,40 +47,112 @@ function path(c, kind, x, y, r) {
   }
   c.closePath();
 }
-function stamp(c, kind, fill, x, y, r) { c.fillStyle = fill; path(c, kind, x, y, r); c.fill(); }
-function wipe() { last = null; g.fillStyle = PAPER; g.fillRect(0, 0, S, S); blank = true; $("boxes").replaceChildren(); }
-function place(kind, fill, x, y, r) {
-  last = {under: g.getImageData(0, 0, S, S), kind, fill, x, y, r};
-  stamp(g, kind, fill, x, y, r);
+function stamp(c, kind, fill, x, y, r, turn = 0) {
+  c.save();
+  c.translate(x, y); c.rotate(turn);
+  c.fillStyle = fill; path(c, kind, 0, 0, r); c.fill();
+  c.restore();
+}
+// Make room for a movement, so that it stays inside the picture.
+function fit([kind, fill, x, y, r, move = "still"]) {
+  if (move === "still") return {kind, fill, x, y, r, move};
+  r = Math.min(Math.max(r, 45), 140);
+  const reach = move === "grow" || move === "shrink" ? r * 1.7 : r;
+  const near = (v, a, b) => Math.min(Math.max(v, a), b), lo = reach + 14, hi = S - lo, go = 170;
+  x = near(x, move === "left" ? lo + go : move === "shake" ? lo + 40 : lo, move === "right" ? hi - go : move === "shake" ? hi - 40 : hi);
+  y = near(y, move === "rise" || move === "jump" ? lo + go : lo, move === "fall" ? hi - go : hi);
+  return {kind, fill, x, y, r: move === "shrink" ? r * 1.7 : r, move};
+}
+// The shape at time t, from 0 to 1.
+function at({kind, fill, x, y, r, move}, t) {
+  if (move === "fall") y += 170 * t;
+  if (move === "rise") y -= 170 * t;
+  if (move === "left") x -= 170 * t;
+  if (move === "right") x += 170 * t;
+  if (move === "jump") y -= 170 * Math.sin(Math.PI * t);
+  if (move === "shake") x += 40 * Math.sin(6 * Math.PI * t);
+  if (move === "grow") r *= 1 + .7 * t;
+  if (move === "shrink") r /= 1 + .7 * t;
+  return [kind, fill, x, y, r, move === "spin" ? 2.4 * t : 0];
+}
+const film = $("film"), fg = film.getContext("2d"), slow = matchMedia("(prefers-reduced-motion: reduce)");
+let began = 0, next = 0;
+function play() {
+  began = performance.now();
+  cancelAnimationFrame(next);
+  tick(began);
+}
+function tick(now) {
+  const moves = last && last.move !== "still", pointing = $("boxes").childElementCount;
+  film.hidden = !moves || pointing > 0;
+  if (!moves) return;
+  const T = (now - began) / 1500, t = slow.matches ? T : T % 1.6;   // plays, rests, starts again
+  fg.putImageData(last.under, 0, 0);
+  stamp(fg, ...at(last, Math.min(Math.max(t, 0), 1)));
+  next = requestAnimationFrame(tick);
+}
+function wipe() { last = null; g.fillStyle = PAPER; g.fillRect(0, 0, S, S); blank = true; $("boxes").replaceChildren(); play(); }
+function place(...what) {
+  last = {under: g.getImageData(0, 0, S, S), size: what[4], ...fit(what)};
+  stamp(g, ...at(last, 0));
   blank = false;
+  play();
 }
 // Picking a shape, color or size changes the picture straight away.
 function restyle(change) {
   $("boxes").replaceChildren();
   // Nothing to change yet: start with a new shape, also on top of a photo.
-  if (shape !== "brush" && (blank || (!last && change.kind))) { keep(); place(shape, color, S / 2, S / 2, +$("size").value); return; }
+  if (shape !== "brush" && (blank || (!last && (change.kind || (change.move && change.move !== "still"))))) { keep(); place(shape, color, S / 2, S / 2, +$("size").value, move); return; }
   if (!last) return;
   if (!("r" in change)) keep();   // the slider fires too often to remember every step
   const l = {...last, ...change};
   g.putImageData(last.under, 0, 0);
-  place(l.kind, l.fill, l.x, l.y, l.r);
+  place(l.kind, l.fill, l.x, l.y, change.r ?? l.size, l.move);
 }
 function keep() { past.push([g.getImageData(0, 0, S, S), blank, last]); if (past.length > 25) past.shift(); }
 
 const small = el("canvas", {width: 128, height: 128}), sg = small.getContext("2d", {willReadFrequently: true});
+const dot = el("canvas", {width: 64, height: 64}), dg = dot.getContext("2d", {willReadFrequently: true});
 const tiny = el("canvas", {width: 72, height: 72}), tg = tiny.getContext("2d");
-sg.imageSmoothingQuality = tg.imageSmoothingQuality = "high";
-function pixels(from = pic) {
-  sg.drawImage(from, 0, 0, 128, 128);
-  const d = sg.getImageData(0, 0, 128, 128).data;
+sg.imageSmoothingQuality = dg.imageSmoothingQuality = tg.imageSmoothingQuality = "high";
+function pixels(from = pic, c = sg) {
+  const side = c.canvas.width;
+  c.drawImage(from, 0, 0, side, side);
+  const d = c.getImageData(0, 0, side, side).data;
   let s = "";
   for (let i = 0; i < d.length; i += 4) s += String.fromCharCode(d[i], d[i + 1], d[i + 2]);
   return btoa(s);
 }
+const draft = el("canvas", {width: S, height: S}), dc = draft.getContext("2d", {willReadFrequently: true});
+// Later moments of a picture whose newest shape moves.
+function moments(under, it) {
+  if (!it || it.move === "still") return [];
+  return Array.from({length: 8}, (_, i) => {
+    dc.putImageData(under, 0, 0);
+    stamp(dc, ...at(it, i / 7));
+    return pixels(draft, dg);
+  });
+}
 function shot() {
   if (blank) return {};
-  tg.drawImage(pic, 0, 0, 72, 72);
-  return {pixels: pixels(), thumb: tiny.toDataURL("image/jpeg", .85)};
+  let from = pic;
+  if (last && last.move !== "still") {      // the small copy shows the trail
+    dc.putImageData(last.under, 0, 0);
+    const trail = last.move === "shrink" ? [0, .5, 1] : last.move === "grow" ? [1, .5, 0] : [0, .5, last.move === "jump" ? 0 : 1];
+    trail.forEach((t, i) => { dc.globalAlpha = [.3, .5, 1][i]; stamp(dc, ...at(last, t)); });
+    dc.globalAlpha = 1;
+    from = draft;
+  }
+  tg.drawImage(from, 0, 0, 72, 72);
+  return {pixels: pixels(), thumb: tiny.toDataURL("image/jpeg", .85), frames: moments(last?.under, last)};
+}
+// How a made-up picture would look to the learner, without showing it.
+function preview(made) {
+  dc.fillStyle = PAPER; dc.fillRect(0, 0, S, S);
+  for (const m of made.slice(0, -1)) stamp(dc, ...at(fit(m), 0));
+  const under = dc.getImageData(0, 0, S, S), it = fit(made.at(-1));
+  stamp(dc, ...at(it, 0));
+  return {pixels: pixels(draft), frames: moments(under, it)};
 }
 
 // Makes up a picture, as a list of shapes to draw.
@@ -87,6 +161,11 @@ function invent(simple) {
   const made = [], put = (...a) => made.push(a);
   const one = () => [any(SHAPES.slice(0, 5)), any(COLORS)];
   const u = simple ? 0 : Math.random();
+  if (!simple && Math.random() < .35) {
+    const m = any(MOVES.slice(1)), [k, c] = one();
+    put(m === "spin" && k === "circle" ? "star" : k, c, rnd(120, 390), rnd(120, 390), rnd(62, 100), m);
+    return made;
+  }
   if (u < .5) {
     const r = any([rnd(36, 48), rnd(70, 110), rnd(150, 180)]);
     put(...one(), rnd(r + 40, S - r - 40), rnd(r + 40, S - r - 40), r);
@@ -101,7 +180,7 @@ function invent(simple) {
   return made;
 }
 // Shapes are placed one by one, so the pickers can still change the newest.
-function showShapes(made) { keep(); wipe(); for (const m of made) place(...m); }
+function showShapes(made) { keep(); wipe(); for (const m of made) place(...m); pickMove(last.move); }
 
 for (const s of SHAPES) {
   const b = el("button", {title: s, type: "button"});
@@ -123,6 +202,17 @@ COLORS.forEach((c, i) => {
   b.onclick = () => { color = c; press("colorpick", b); restyle({fill: c}); };
   $("colorpick").append(b);
 });
+for (const m of MOVES) {
+  const b = el("button", {type: "button", textContent: m[0].toUpperCase() + m.slice(1)});
+  b.setAttribute("aria-pressed", m === move);
+  b.onclick = () => {
+    pickMove(m);
+    restyle({move: m});
+    if (m === "spin" && last?.kind === "circle") note("A circle looks the same when it spins. Pick another shape to see it.");
+  };
+  $("movepick").append(b);
+}
+function pickMove(m) { move = m; press("movepick", $("movepick").children[MOVES.indexOf(m)]); }
 function press(group, b) { for (const o of $(group).children) o.setAttribute("aria-pressed", o === b); }
 
 let pen = null;
@@ -132,8 +222,9 @@ pic.onpointerdown = e => {
   $("boxes").replaceChildren();
   blank = false;
   const [x, y] = spot(e), r = +$("size").value;
-  if (shape !== "brush") return place(shape, color, x, y, r);
+  if (shape !== "brush") return place(shape, color, x, y, r, move);
   last = null;
+  play();
   pic.setPointerCapture(e.pointerId);
   pen = [x, y];
   stamp(g, "circle", color, x, y, r / 5);
@@ -147,24 +238,26 @@ pic.onpointermove = e => {
 };
 pic.onpointerup = pic.onpointercancel = () => { pen = null; };
 $("size").oninput = () => restyle({r: +$("size").value});
-$("undo").onclick = () => { const p = past.pop(); if (p) { g.putImageData(p[0], 0, 0); [, blank, last] = p; $("boxes").replaceChildren(); } };
+$("undo").onclick = () => { const p = past.pop(); if (p) { g.putImageData(p[0], 0, 0); [, blank, last] = p; pickMove(last?.move || "still"); play(); $("boxes").replaceChildren(); } };
 $("clear").onclick = () => { keep(); wipe(); };
 $("random").onclick = () => showShapes(invent());
 let lessons = 0;
-async function nextPicture() {
+// ask: true when it may ask a question instead, "only" when it must.
+async function nextPicture(ask) {
   // Beginners get one thing at a time; pairs and groups come later.
   const all = Array.from({length: 8}, () => invent(lessons < 12));
-  const draft = el("canvas", {width: S, height: S}), c = draft.getContext("2d");
-  const {pick} = await api("curious", {pictures: all.map(made => {
-    c.fillStyle = PAPER; c.fillRect(0, 0, S, S);
-    for (const m of made) stamp(c, ...m);
-    return pixels(draft);
-  })});
-  showShapes(all[pick]);
+  const {pick, question} = await api("curious", {pictures: all.map(preview), ask: !!ask});
+  if (!question && ask === "only") return false;
+  showShapes(all[question ? question.pick : pick]);
+  if (question) wonder(question.word, shot());
+  return true;
 }
 $("curious").onclick = run(async () => {
   await nextPicture();
   note("It picked the picture it understands least. Tell it what this is.");
+});
+$("quiz").onclick = run(async () => {
+  if (!await nextPicture("only")) note("It has nothing to ask right now. New words will give it new questions.");
 });
 $("upload").onclick = () => $("file").click();
 $("file").onchange = run(async () => {
@@ -184,6 +277,29 @@ function put(m) { $("log").append(m); $("log").scrollTop = 1e9; return m; }
 function note(t) { return put(el("div", {className: "msg note", textContent: t})); }
 function mine(text, thumb, why) {
   put(el("div", {className: "msg me"}, thumb ? el("img", {src: thumb, alt: "picture shown"}) : null, text, el("small", {textContent: why})));
+}
+
+let asking = null;    // the picture its open question is about
+function wonder(word, view) {
+  asking = view;
+  const line = el("div", {className: "row"}), msg = el("div", {className: "msg"}, el("img", {src: view.thumb, alt: "picture it asks about"}),
+    el("b", {textContent: word + "?"}), el("small", {textContent: "It asks you: does this word fit the picture?"}), line);
+  const answer = (yes, said) => run(async () => {
+    for (const b of line.children) b.disabled = true;
+    try {
+      const r = await api("check", {...view, word, yes});
+      line.replaceWith(el("small", {textContent: said}));
+      if (r.learned.length) note("Now has a meaning for: " + r.learned.join(", "));
+      refresh(r);
+    } catch (e) { for (const b of line.children) b.disabled = false; throw e; }
+    const current = asking === view;
+    if (current) asking = null;
+    if (current && $("auto").checked) await nextPicture();
+  });
+  line.append(el("button", {textContent: "Yes", onclick: answer(true, "You said yes.")}),
+    el("button", {textContent: "No", onclick: answer(false, "You said no.")}),
+    el("button", {textContent: "Odd question", title: "The word is not about anything you can see, like “the”", onclick: answer(null, "You said it is an odd question.")}));
+  put(msg).scrollIntoView({block: "nearest"});
 }
 
 function heard(reply, view, question) {
@@ -229,7 +345,7 @@ $("describe").onclick = run(async () => {
 });
 
 // Learning takes a second or two, so show it and ignore a second press.
-let busy = false;
+let busy = false, told = 0;
 $("say").onsubmit = run(async () => {
   if (busy) return;
   const b = $("say").querySelector("button");
@@ -247,7 +363,7 @@ async function speak() {
     refresh(r);
     $("text").value = "";
     $("text").focus();
-    if ($("auto").checked) await nextPicture();
+    if ($("auto").checked) { asking = null; await nextPicture($("mayask").checked && ++told % 3 === 0); }
   } else if (mode === "ask") {
     const r = await api("ask", {...view, text});
     mine(text, view.thumb, "You asked");
@@ -265,16 +381,19 @@ async function speak() {
 
 /* ---------- mind ---------- */
 const MEANS = {color: "a color", kind: "a kind of thing", size: "a size", place: "a place in the picture",
-  count: "how many", relation: "where one thing is from another", compare: "how two things compare"};
+  count: "how many", relation: "where one thing is from another", compare: "how two things compare",
+  motion: "how something moves"};
 let words = new Map();
 const graph = WordGraph($("graph"), (id, near) => {
   const card = $("card");
   card.hidden = !id;
   if (!id) return;
   const w = words.get(id);
-  const sure = w.sense ? (w.strength > .9 ? "It is confident" : w.strength > .5 ? "It is fairly sure" : "It is guessing") + ` this is about ${MEANS[w.sense]}.`
-    : "It has not tied this word to anything it sees.";
-  card.replaceChildren(...[w.thumb && el("img", {src: w.thumb, alt: "a picture shown with this word"}),
+  const trust = m => m.strength > .9 ? "It is confident" : m.strength > .5 ? "It is fairly sure" : "It is guessing";
+  const [one, two] = w.meanings;
+  const sure = two ? `It found two meanings: ${MEANS[one.sense]}, and ${MEANS[two.sense]}.`
+    : one ? `${trust(one)} this is about ${MEANS[one.sense]}.` : "It has not tied this word to anything it sees.";
+  card.replaceChildren(...[...w.meanings.map(m => m.thumb && el("img", {src: m.thumb, alt: "a picture shown with this word"})),
     el("h3", {textContent: id}), el("p", {textContent: `${sure} Heard ${w.heard} time${w.heard === 1 ? "" : "s"}.`})].filter(Boolean));
   for (const kind of Object.keys(LINK_COLOR)) {
     const of = near.filter(n => n.kind === kind).slice(0, 8);

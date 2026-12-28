@@ -1,7 +1,7 @@
 // A small 3D force graph on a 2D canvas. No libraries.
 "use strict";
 const SENSE_COLOR = {color: "#ff8a73", kind: "#ffc933", size: "#7fd8be", place: "#8fb8ff",
-  count: "#f3a6e0", relation: "#c5e86c", compare: "#e8c9a0", none: "#a79fc0"};
+  count: "#f3a6e0", relation: "#c5e86c", compare: "#e8c9a0", motion: "#6fd3f2", none: "#a79fc0"};
 const LINK_COLOR = {"said together": "#ffffff", "used the same way": "#ffc933", "mean the same": "#7fd8be"};
 
 function WordGraph(canvas, onPick) {
