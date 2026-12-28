@@ -5,7 +5,9 @@ pixels and text; the scene details below are used by the teacher and marker.
     python exam.py            all languages
     python exam.py --show     also print sample sentences
 """
+import json
 import os
+import re
 
 # One thread per learner; learners run side by side.
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -22,6 +24,8 @@ from eyes import look
 RGB = {"red": (214, 48, 49), "blue": (45, 90, 210), "green": (40, 160, 70),
        "yellow": (245, 205, 40), "purple": (140, 60, 170), "black": (30, 30, 30)}
 KINDS = ["circle", "square", "triangle", "star"]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "app.js"), encoding="utf-8") as f:
+    THINGS = json.loads(re.search(r"const THINGS = (\{.*?\n\});", f.read(), re.S)[1])    # person, house...
 HELD_OUT = {("red", "star"), ("blue", "circle"), ("green", "square"), ("yellow", "triangle")}
 
 FR_KIND = {"circle": ("cercle", "m"), "square": ("carré", "m"),
@@ -65,11 +69,11 @@ def say(lang, sc):
     if lang == "moving":
         o = sc["objs"][0]
         return np_en(o) + (" " + MOVES[o["move"]] if o.get("move") else "")
-    np_ = {"two meanings": lambda o: np_zo(o, TWO), "english": np_en, "french": np_fr, "invented": np_zo}[lang]
+    np_ = {"everyday things": np_en, "two meanings": lambda o: np_zo(o, TWO), "english": np_en, "french": np_fr, "invented": np_zo}[lang]
     if len(sc["objs"]) == 1:
         return np_(sc["objs"][0])
     a, b, r = *sc["objs"], sc["rel"]
-    if lang == "english":
+    if lang in ("english", "everyday things"):
         r = {"above": "above", "below": "below", "left": "left of", "right": "right of"}[r]
         return f"{np_(a)} is {r} {np_(b)}"
     if lang == "french":
@@ -87,12 +91,19 @@ def still_or_moving(rng, held_out=False, two=None, plain=False):
     return sc
 
 
-def scene(rng, held_out=False, two=None, plain=False):
+def everyday(rng, held_out=False, two=None, plain=False):
+    """Lessons with people, houses, phones and so on."""
+    return scene(rng, held_out, two, plain, list(THINGS))
+
+
+def scene(rng, held_out=False, two=None, plain=False, kinds=KINDS):
     """held_out: every object is a never-taught colour+shape combination."""
     def obj():
         while True:
-            c, k = rng.choice(list(RGB)), rng.choice(KINDS)
-            if ((c, k) in HELD_OUT) == held_out:
+            c, k = rng.choice(list(RGB)), rng.choice(kinds)
+            # Of the everyday things, each one keeps one color for the test.
+            held = (c, k) in HELD_OUT or k in THINGS and list(RGB)[list(THINGS).index(k) % len(RGB)] == c
+            if held == held_out:
                 return {"color": c, "kind": k, "size": None, "n": 1}
     if two is None:
         two = rng.random() < .4
@@ -106,7 +117,7 @@ def scene(rng, held_out=False, two=None, plain=False):
                 o["n"] = rng.choice([2, 3])
         return {"objs": [o], "rel": None}
     a, b = obj(), obj()
-    while (a["color"], a["kind"]) == (b["color"], b["kind"]):
+    while a["color"] == b["color"] and (a["kind"] == b["kind"] or kinds is not KINDS):
         b = obj()
     return {"objs": [a, b], "rel": rng.choice(["above", "below", "left", "right"])}
 
@@ -144,11 +155,27 @@ def film(sc, rng):
     return small(shots[0], 128), [small(im, 64) for im in shots]
 
 
+def thing(d, o, x, y, r, t, col, ss):
+    """An everyday thing: painted parts, then the holes cut out of them."""
+    mask = Image.new("L", d.im.size, 0)
+    m = ImageDraw.Draw(mask)
+    spin = np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]])
+    a = np.linspace(0, 2 * np.pi, 40)
+    for part, ink in (("on", 255), ("off", 0)):
+        for p in THINGS[o["kind"]][part]:
+            q = np.array(p, float).reshape(-1, 2) if len(p) > 4 else \
+                np.stack([p[0] + p[2] * np.cos(a), p[1] + p[3] * np.sin(a)], 1)
+            m.polygon([tuple(v * ss) for v in q @ spin * r + [x, y]], fill=ink)
+    d.bitmap((0, 0), mask, fill=col)
+
+
 def tint(o, rng):
     return tuple(int(np.clip(v + rng.uniform(-14, 14), 0, 255)) for v in RGB[o["color"]])
 
 
 def shape(d, o, x, y, r, t, col, ss):
+    if o["kind"] in THINGS:
+        return thing(d, o, x, y, r, t, col, ss)
     if o["kind"] == "circle":
         d.ellipse([(x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss], fill=col)
         return
@@ -184,7 +211,7 @@ def draw(sc, rng, side=128, ss=3):
             xs = [32, 96] if o["n"] == 2 else [24, 64, 104]
             spots = [(o, x, 64 + rng.uniform(-25, 25), r) for x in xs]
         else:
-            r = {"big": rng.uniform(38, 46), "small": rng.uniform(9, 12), None: rng.uniform(16, 30)}[o["size"]]
+            r = {"big": rng.uniform(38, 46), "small": rng.uniform(11, 13) if o["kind"] in THINGS else rng.uniform(9, 12), None: rng.uniform(16, 30)}[o["size"]]
             lo = r + 4
             spots = [(o, rng.uniform(lo, 128 - lo), rng.uniform(lo, 128 - lo), r)]
     for o, x, y, r in spots:
@@ -198,7 +225,7 @@ def mark(brain, lang, seed, n=60):
     rng = random.Random(seed)
     speak = listen = novel = 0
     samples = []
-    new = still_or_moving if lang == "moving" else scene
+    new = LESSONS.get(lang, scene)
     for i in range(n):
         two = i % 2 == 1 and lang != "moving"
         sc = new(rng, held_out=True, two=two, plain=True)
@@ -298,6 +325,7 @@ def curious_one(job):
     return rows, log
 
 
+LESSONS = {"moving": still_or_moving, "everyday things": everyday}
 STEPS = [0, 10, 25, 50, 100, 200]
 
 
@@ -307,7 +335,7 @@ def raise_one(job):
     rng, b, done, rows = random.Random(seed), Brain(), 0, []
     for s in STEPS:
         while done < s:
-            sc = (still_or_moving if lang == "moving" else scene)(rng)
+            sc = LESSONS.get(lang, scene)(rng)
             b.hear(say(lang, sc), see(sc, rng), learn=False)
             done += 1
         b.learn()
@@ -316,7 +344,7 @@ def raise_one(job):
 
 
 def main():
-    langs = ("english", "french", "invented", "two meanings", "moving")
+    langs = ("english", "french", "invented", "two meanings", "moving", "everyday things")
     langs = [a for a in sys.argv[1:] if a in langs] or langs
     jobs = [(lang, seed) for lang in langs for seed in range(3)]
     with Pool(max(1, (os.cpu_count() or 2) * 3 // 4)) as pool:

@@ -26,6 +26,25 @@ const pic = $("pic"), g = pic.getContext("2d", {willReadFrequently: true}), S = 
 const COLORS = ["#d63031", "#2d5ad2", "#28a046", "#f5cd28", "#8c3caa", "#f08020", "#1e1e1e", "#ffffff"];
 const COLOR_NAMES = ["red", "blue", "green", "yellow", "purple", "orange", "black", "white"];
 const SHAPES = ["circle", "square", "triangle", "star", "heart", "brush"];
+// Everyday things, as parts to paint ("on") and parts to cut out ("off"). Four
+// numbers are an oval (x, y, width, height), more are the corners of a polygon.
+// exam.py reads this list too, so keep it valid JSON.
+const THINGS = {
+  "person": {"on": [[0,-0.72,0.25,0.25], [-0.1,-0.55,0.1,-0.55,0.1,-0.35,-0.1,-0.35], [-0.3,-0.42,0.3,-0.42,0.22,0.28,-0.22,0.28], [-0.3,-0.42,-0.66,0.1,-0.5,0.2,-0.2,-0.14], [0.3,-0.42,0.66,0.1,0.5,0.2,0.2,-0.14], [-0.22,0.2,-0.02,0.2,-0.08,0.97,-0.32,0.97], [0.22,0.2,0.02,0.2,0.08,0.97,0.32,0.97]], "off": []},
+  "house": {"on": [[-0.62,-0.1,0.62,-0.1,0.62,0.78,-0.62,0.78], [-0.86,-0.04,0,-0.85,0.86,-0.04], [0.36,-0.78,0.56,-0.78,0.56,-0.2,0.36,-0.2]], "off": [[-0.15,0.3,0.15,0.3,0.15,0.78,-0.15,0.78], [-0.48,0.1,-0.25,0.1,-0.25,0.33,-0.48,0.33], [0.25,0.1,0.48,0.1,0.48,0.33,0.25,0.33]]},
+  "phone": {"on": [[-0.37,-0.95,0.37,-0.95,0.48,-0.84,0.48,0.84,0.37,0.95,-0.37,0.95,-0.48,0.84,-0.48,-0.84]], "off": [[-0.32,-0.72,0.32,-0.72,0.32,0.52,-0.32,0.52], [0,0.74,0.11,0.11]]},
+  "tree": {"on": [[0,-0.42,0.5,0.5], [-0.36,-0.1,0.38,0.36], [0.36,-0.1,0.38,0.36], [-0.13,0,0.13,0,0.16,0.97,-0.16,0.97]], "off": []},
+  "car": {"on": [[-0.95,0.02,-0.6,-0.08,-0.36,-0.45,0.3,-0.45,0.6,-0.06,0.95,0.04,0.95,0.36,-0.95,0.36], [-0.52,0.36,0.23,0.23], [0.52,0.36,0.23,0.23]], "off": [[-0.42,-0.08,-0.27,-0.32,-0.05,-0.32,-0.05,-0.08], [0.06,-0.08,0.06,-0.32,0.24,-0.32,0.42,-0.08], [-0.52,0.36,0.09,0.09], [0.52,0.36,0.09,0.09]]},
+  "cat": {"on": [[0,-0.4,0.38,0.33], [-0.37,-0.45,-0.34,-0.93,-0.04,-0.68], [0.37,-0.45,0.34,-0.93,0.04,-0.68], [0,0.4,0.42,0.56], [0.25,0.72,0.72,0.6,0.86,0.1,0.7,0.06,0.58,0.42,0.25,0.5]], "off": [[-0.15,-0.42,0.07,0.08], [0.15,-0.42,0.07,0.08]]},
+  "fish": {"on": [[-0.18,0,0.7,0.42], [0.35,0,0.92,-0.44,0.8,0,0.92,0.44], [-0.3,-0.35,0.05,-0.68,0.2,-0.28]], "off": [[-0.55,-0.08,0.08,0.08]]},
+  "flower": {"on": [[0,-0.76,0.2,0.2], [0.28,-0.58,0.2,0.2], [0.28,-0.27,0.2,0.2], [0,-0.12,0.2,0.2], [-0.28,-0.27,0.2,0.2], [-0.28,-0.58,0.2,0.2], [0,-0.43,0.3,0.3], [-0.06,-0.1,0.06,-0.1,0.06,0.97,-0.06,0.97], [0,0.72,0.2,0.36,0.52,0.28,0.4,0.6], [0,0.72,-0.2,0.36,-0.52,0.28,-0.4,0.6]], "off": [[0,-0.43,0.13,0.13]]},
+  "cup": {"on": [[-0.66,-0.6,0.34,-0.6,0.24,0.66,-0.56,0.66], [0.4,-0.05,0.38,0.38]], "off": [[0.48,-0.05,0.17,0.19]]},
+  "boat": {"on": [[-0.92,0.3,0.92,0.3,0.55,0.76,-0.55,0.76], [-0.06,-0.92,0.06,-0.92,0.06,0.35,-0.06,0.35], [0.04,-0.88,0.72,0.12,0.04,0.12], [-0.04,-0.6,-0.5,0.12,-0.04,0.12]], "off": []},
+  "key": {"on": [[-0.56,0,0.39,0.39], [-0.25,-0.1,0.96,-0.1,0.96,0.1,-0.25,0.1], [0.5,0.05,0.65,0.05,0.65,0.4,0.5,0.4], [0.8,0.05,0.96,0.05,0.96,0.34,0.8,0.34]], "off": [[-0.6,0,0.18,0.18]]},
+  "umbrella": {"on": [[-0.92,0.02,-0.86,-0.32,-0.68,-0.62,-0.38,-0.83,0,-0.92,0.38,-0.83,0.68,-0.62,0.86,-0.32,0.92,0.02,0.61,-0.12,0.31,0.02,0,-0.12,-0.31,0.02,-0.61,-0.12], [-0.06,-0.2,0.06,-0.2,0.06,0.94,-0.34,0.94,-0.34,0.68,-0.22,0.68,-0.22,0.82,-0.06,0.82]], "off": []}
+};
+const FIRST = [...SHAPES.slice(0, 5), "person", "house", "tree", "car"];    // for beginners
+const EVERY = [...SHAPES.slice(0, 5), ...Object.keys(THINGS)];
 // How the newest shape can move. The learner never sees these names, only pictures.
 const MOVES = ["still", "fall", "rise", "left", "right", "jump", "shake", "grow", "shrink", "spin"];
 let shape = "circle", color = COLORS[0], move = "still", past = [], blank = true;
@@ -47,7 +66,26 @@ function path(c, kind, x, y, r) {
   }
   c.closePath();
 }
+const cut = el("canvas", {width: S, height: S}), cc = cut.getContext("2d");
 function stamp(c, kind, fill, x, y, r, turn = 0) {
+  if (THINGS[kind]) {      // made on a sheet of its own, so that windows show what is behind
+    cc.clearRect(0, 0, S, S);
+    cc.save();
+    cc.translate(x, y); cc.rotate(turn); cc.scale(r, r);
+    cc.fillStyle = fill;
+    for (const part of ["on", "off"]) {
+      if (part === "off") cc.globalCompositeOperation = "destination-out";
+      for (const p of THINGS[kind][part]) {
+        cc.beginPath();
+        if (p.length === 4) cc.ellipse(...p, 0, 0, 7);
+        else for (let i = 0; i < p.length; i += 2) cc.lineTo(p[i], p[i + 1]);
+        cc.fill();
+      }
+    }
+    cc.restore();
+    c.drawImage(cut, 0, 0);
+    return;
+  }
   c.save();
   c.translate(x, y); c.rotate(turn);
   c.fillStyle = fill; path(c, kind, 0, 0, r); c.fill();
@@ -159,7 +197,7 @@ function preview(made) {
 function invent(simple) {
   const any = a => a[Math.floor(Math.random() * a.length)], rnd = (a, b) => a + Math.random() * (b - a);
   const made = [], put = (...a) => made.push(a);
-  const one = () => [any(SHAPES.slice(0, 5)), any(COLORS)];
+  const one = () => [any(simple ? FIRST : EVERY), any(COLORS)];
   const u = simple ? 0 : Math.random();
   if (!simple && Math.random() < .35) {
     const m = any(MOVES.slice(1)), [k, c] = one();
@@ -167,22 +205,25 @@ function invent(simple) {
     return made;
   }
   if (u < .5) {
-    const r = any([rnd(36, 48), rnd(70, 110), rnd(150, 180)]);
+    const r = any([rnd(44, 52), rnd(70, 110), rnd(150, 180)]);
     put(...one(), rnd(r + 40, S - r - 40), rnd(r + 40, S - r - 40), r);
   } else if (u < .7) {
     const o = one(), n = any([2, 3]);
     for (let i = 0; i < n; i++) put(...o, S * (i + .5) / n, rnd(170, 340), 56);
   } else {
     const [dx, dy] = any([[0, 1], [1, 0]]);
-    put(...one(), 256 - dx * 125, 256 - dy * 125, 65);
-    put(...one(), 256 + dx * 125, 256 + dy * 125, 65);
+    const a = one();
+    let b = one();
+    while (b[1] === a[1]) b = one();     // two colors, so they are not taken for a pair
+    put(...a, 256 - dx * 125, 256 - dy * 125, 65);
+    put(...b, 256 + dx * 125, 256 + dy * 125, 65);
   }
   return made;
 }
 // Shapes are placed one by one, so the pickers can still change the newest.
 function showShapes(made) { keep(); wipe(); for (const m of made) place(...m); pickMove(last.move); }
 
-for (const s of SHAPES) {
+for (const s of [...SHAPES, ...Object.keys(THINGS)]) {
   const b = el("button", {title: s, type: "button"});
   b.setAttribute("aria-label", s);
   b.setAttribute("aria-pressed", s === shape);
@@ -192,8 +233,8 @@ for (const s of SHAPES) {
     x.beginPath(); x.moveTo(6, 36); x.bezierCurveTo(16, 0, 28, 52, 42, 12); x.stroke();
   } else stamp(x, s, "#1d1a2b", 24, 25, 21);
   b.append(c);
-  b.onclick = () => { shape = s; press("shapepick", b); if (s !== "brush") restyle({kind: s}); };
-  $("shapepick").append(b);
+  b.onclick = () => { shape = s; press("shapepick", b); press("thingpick", b); if (s !== "brush") restyle({kind: s}); };
+  $(THINGS[s] ? "thingpick" : "shapepick").append(b);
 }
 COLORS.forEach((c, i) => {
   const b = el("button", {title: COLOR_NAMES[i], type: "button"}, el("span", {style: "background:" + c}));
