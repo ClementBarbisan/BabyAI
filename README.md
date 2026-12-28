@@ -7,7 +7,7 @@ An AI that starts with **no language** and learns one from you. It has no word l
 **Windows**
 
 1. Install [Python](https://www.python.org/downloads/) 3.9 or newer, with "Add python.exe to PATH" ticked.
-2. Double-click `install.bat`. It needs internet access once, sets everything up inside this folder, and adds a "First words" shortcut to your desktop.
+2. Double-click `install.bat`. It needs internet access once, sets everything up inside this folder, and adds a "First words" shortcut to your desktop. It also checks whether the optional Gemma model is already on your computer, and asks before downloading it if not.
 
 **Mac or Linux**
 
@@ -44,7 +44,9 @@ To uninstall, delete this folder and the desktop shortcut. This also deletes the
 
 ## Gemma (optional)
 
-With [Ollama](https://ollama.com) running and `ollama pull gemma3:4b` done, **Get advice from Gemma** writes teaching tips for you. The learner never hears them: only people teach it. Set `GEMMA_MODEL` to use another model.
+`install.bat` looks for [Ollama](https://ollama.com) and the `gemma3:4b` model. If the model is already there, nothing is downloaded. If it is missing, it offers to download it (about 3.3 GB). On Mac or Linux, install Ollama and run `ollama pull gemma3:4b`.
+
+With Ollama running, **Get advice from Gemma** writes teaching tips for you. The learner never hears them: only people teach it. Set `GEMMA_MODEL` to use another model; the installer checks for that one too.
 
 ## How it works
 
