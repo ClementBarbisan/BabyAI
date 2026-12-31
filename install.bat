@@ -42,6 +42,7 @@ if defined SHORTCUT (
 call :gemma
 echo.
 echo Done. Start it with the desktop shortcut or start.bat.
+echo To have it start silently when you log on, run autostart.bat.
 if defined PAUSE_END pause
 exit /b 0
 

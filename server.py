@@ -214,8 +214,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _local(self):
         # Keep other websites open in the browser from reaching the learner.
+        # The public name comes in through Cloudflare Tunnel and Apache.
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        return host in ("localhost", "127.0.0.1")
+        return host in ("localhost", "127.0.0.1", "babyai.clementbarbisan.com")
 
     def do_GET(self):
         pages = {"/": ("index.html", "text/html"), "/graph.js": ("graph.js", "text/javascript"),
@@ -253,8 +254,9 @@ if __name__ == "__main__":
     try:
         server = OneServer(("127.0.0.1", PORT), Handler)
     except OSError:
-        if show:
+        if show:           # opening the one already running is a success
             webbrowser.open(f"http://localhost:{PORT}")
+            sys.exit()
         sys.exit(f"The learner is already awake. Open http://localhost:{PORT}")
     print(f"The learner is awake: http://localhost:{PORT}", flush=True)
     if show:

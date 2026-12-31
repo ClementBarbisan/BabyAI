@@ -18,6 +18,8 @@ An AI that starts with **no language** and learns one from you. It has no word l
 
 **Windows:** use the desktop shortcut or `start.bat`. Keep its window open while you teach, and close it to stop.
 
+**Windows, silently at log on:** double-click `autostart.bat`. From then on it runs in the background, with no window and no browser tab, and it starts right away too. Open the page with the desktop shortcut or `start.bat`; closing that window does not stop the background copy. Run `autostart.bat` again to stop it and turn this off.
+
 **Mac or Linux:** `.venv/bin/python server.py --open`
 
 Your browser opens at http://localhost:8766. Only this computer can reach it. Only one copy can run at a time. Set `PORT` to use another port.
@@ -43,7 +45,7 @@ The 3D graph shows the links the learner made itself: words said together, used 
 
 Everything it learns is saved in `memory/brain.json` on your computer, and git ignores that folder. Copy the folder to back it up. **Start over with an empty mind** keeps the old mind there as `brain.json.old1`, `.old2` and so on.
 
-To uninstall, delete this folder and the desktop shortcut. This also deletes the memory, so copy it first if you want to keep it.
+To uninstall, run `autostart.bat /off` if you turned on the silent start, then delete this folder and the desktop shortcut. This also deletes the memory, so copy it first if you want to keep it.
 
 ## Gemma (optional)
 
