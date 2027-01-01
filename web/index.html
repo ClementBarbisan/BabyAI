@@ -20,20 +20,29 @@ header{background:var(--sun);padding:18px max(3vw,16px);display:flex;flex-wrap:w
 h1{margin:0;font-size:32px;line-height:1.05;letter-spacing:-.02em}
 h2{font-size:19px;margin:0 0 10px}
 header p{margin:0;flex:1 1 280px}
-main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:calc(100vh - 80px)}
+main{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);min-height:calc(100vh - 80px)}
 #left{padding:20px max(3vw,16px);display:grid;gap:22px;align-content:start}
-#studio{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:14px}
-.next{display:grid;gap:8px;align-content:start}.next button{padding:0 8px}.next label{display:flex;gap:8px;align-items:center;font-size:15px;line-height:1.25;cursor:pointer}.next input{flex:none}
+#studio{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;margin-bottom:12px}
 #text{border-color:var(--ink)}
 .stage{position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;background:#dcdcdc;align-self:start}
-.stage #film{position:absolute;inset:0;pointer-events:none}.stage #film[hidden]{display:none}
-.stage canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.stage canvas{width:100%;height:100%;display:block;touch-action:none;cursor:pointer}
+.stage canvas:focus-visible{outline-offset:-4px}
+#picked{position:absolute;border:2px dashed var(--ink);border-radius:10px;pointer-events:none}
+#hint{position:absolute;inset:0;margin:0;display:grid;place-content:center;text-align:center;padding:24px;pointer-events:none}
+[hidden]{display:none!important}
+.under{margin-top:10px}.under button{flex:1 0 auto;padding:0 8px}
+#wish{background:var(--sun);border-radius:14px;padding:12px 16px;margin-bottom:14px}#wish p{margin:0 0 6px}#wish b{font-size:21px;overflow-wrap:anywhere}
+.turn{margin-top:10px}.extra{margin-top:10px;gap:4px 16px}.extra label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+#toolpick{gap:6px}#toolpick button{flex:1 0 auto;padding:0 8px}#toolpick button[aria-pressed=true]{background:var(--ink);color:#fff}
+details{border-top:2px solid var(--line)}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}summary::before{content:"+";width:20px;font-size:20px}details[open] summary::before{content:"\2212"}details .row{margin-bottom:10px}
+#tabs{gap:4px}#tabs button{padding:0 10px;border-color:transparent}#tabs button[aria-pressed=true]{border-color:var(--ink)}
+.msg.asks img{width:88px;height:88px}
 #boxes i{position:absolute;border:4px solid var(--coral);border-radius:8px;pointer-events:none}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tools{display:grid;gap:12px;align-content:start}
 .pick button{width:44px;padding:0;display:grid;place-items:center;border-color:var(--line)}
 .pick button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
-#movepick button{width:auto;padding:0 12px;font-weight:500}
+#movepick{margin-bottom:10px}#movepick button{width:auto;padding:0 12px;font-weight:500}
 .pick svg{width:24px;height:24px}
 .pick span{width:24px;height:24px;border-radius:50%;border:1px solid #0003}
 #log{height:260px;overflow-y:auto;margin-top:12px;border-block:2px solid var(--line);padding:12px 2px;display:flex;flex-direction:column;gap:10px}
@@ -69,7 +78,7 @@ form.say{display:flex;gap:8px}
 #gemma{border-top:1px solid #ffffff44;padding-top:14px}
 #gemma p{margin:6px 0;max-width:65ch;white-space:pre-line}
 @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:480px){#studio{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.next button{white-space:normal}}
+@media(max-width:480px){#studio{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -79,40 +88,55 @@ form.say{display:flex;gap:8px}
 </header>
 <main>
 <div id="left">
-  <section aria-label="Picture and conversation">
-    <h2>Show it a picture</h2>
+  <section aria-label="Scene and conversation">
+    <h2>Paint something</h2>
+    <div id="wish" role="status" hidden>
+      <p>It asks you to draw: <b id="wanted"></b></p>
+      <p id="wishsay"></p>
+      <div class="row"><button id="show" class="main">Here it is</button><button id="skip">Skip</button></div>
+    </div>
     <div id="studio">
-      <div class="stage"><canvas id="pic" width="512" height="512" aria-label="Picture shown to the learner. Click to place the chosen shape."></canvas><canvas id="film" width="512" height="512" hidden aria-hidden="true"></canvas><div id="boxes"></div></div>
-      <div class="next">
-        <button id="random">Surprise picture</button>
-        <button id="curious">Let it choose</button>
-        <button id="describe">What do you see?</button>
-        <button id="quiz">Let it ask me</button>
-        <label><input type="checkbox" id="auto" checked> New picture after each sentence</label>
-        <label><input type="checkbox" id="mayask" checked> It may ask me questions</label>
+      <div>
+        <div class="stage"><canvas id="pic" width="512" height="512" tabindex="0" aria-label="Your page. Paint here with the mouse or a finger. With the keyboard: Enter picks the next thing, arrows move it, Delete removes it."></canvas><div id="picked" hidden></div><div id="boxes"></div><p id="hint">Draw here with your mouse or finger.</p></div>
+        <div class="row under"><button id="undo">Undo</button><button id="remove">Remove</button><button id="clear">Clear</button><button id="upload" title="You can also paste an image or drop it on the page">Import image</button><input id="file" type="file" accept="image/*" multiple hidden></div>
+      </div>
+      <div class="tools">
+        <div class="row" id="toolpick" role="group" aria-label="Tool">
+          <button type="button" data-tool="brush">Brush</button><button type="button" data-tool="eraser">Eraser</button><button type="button" data-tool="fill">Fill</button><button type="button" data-tool="move">Move</button>
+        </div>
+        <div class="row pick" id="colorpick" role="group" aria-label="Color"></div>
+        <label id="thickrow">Thickness <input id="thick" type="range" min="4" max="70" value="16" style="width:100%"></label>
+        <label id="sizerow" hidden>Size <input id="size" type="range" min="28" max="190" value="64" style="width:100%"></label>
+        <details>
+          <summary>Stickers</summary>
+          <div class="row" id="tabs" role="group" aria-label="Kind of sticker">
+            <button type="button" data-row="thingpick" aria-pressed="true">Things</button><button type="button" data-row="shapepick" aria-pressed="false">Shapes</button><button type="button" data-row="facepick" aria-pressed="false">Emotions</button><button type="button" data-row="signpick" aria-pressed="false">Signs</button>
+          </div>
+          <div class="row pick" id="thingpick" role="group" aria-label="Add a thing"></div>
+          <div class="row pick" id="shapepick" role="group" aria-label="Add a shape" hidden></div>
+          <div class="row pick" id="facepick" role="group" aria-label="Add an emotion" hidden></div>
+          <div class="row pick" id="signpick" role="group" aria-label="Add a sign" hidden></div>
+        </details>
       </div>
     </div>
+    <div class="row pick" id="movepick" role="group" aria-label="Movement of the picked thing"></div>
     <div class="modes" role="radiogroup" aria-label="What your sentence is for">
       <label><input type="radio" name="mode" value="tell" checked> Tell it</label>
       <label><input type="radio" name="mode" value="ask"> Ask it</label>
       <label><input type="radio" name="mode" value="find"> Have it point</label>
     </div>
-    <form class="say" id="say"><input type="text" id="text" maxlength="300" autocomplete="off" aria-label="Your sentence" autofocus><button class="main">Say</button></form>
-    <div id="log" role="log" aria-live="polite" tabindex="0" aria-label="Conversation"></div>
-  </section>
-  <section aria-label="Draw your own">
-    <h2>Draw your own</h2>
-    <div class="tools">
-      <div class="row pick" id="shapepick" role="group" aria-label="Shape"></div>
-      <div class="row pick" id="thingpick" role="group" aria-label="Everyday thing"></div>
-      <div class="row pick" id="colorpick" role="group" aria-label="Color"></div>
-      <div class="row pick" id="movepick" role="group" aria-label="Movement"></div>
-      <label>Size <input id="size" type="range" min="28" max="190" value="80" style="width:100%"></label>
-      <div class="row">
-        <button id="undo">Undo</button><button id="clear">Clear</button>
-        <button id="upload">Photo</button><input id="file" type="file" accept="image/*" hidden>
-      </div>
+    <form class="say" id="say"><input type="text" id="text" maxlength="300" autocomplete="off" placeholder="What did you draw?" aria-label="Your sentence"><button class="main">Say</button></form>
+    <div class="row turn">
+      <button id="describe">What do you see?</button>
+      <button id="ask">What should I draw?</button>
+      <button id="quiz">Let it ask me</button>
     </div>
+    <div id="log" role="log" aria-live="polite" tabindex="0" aria-label="Conversation"></div>
+    <div class="row extra">
+      <label><input type="checkbox" id="mayask" checked> It may ask me for things</label>
+      <label><input type="checkbox" id="auto"> New page after each sentence</label>
+      <button id="random">Surprise scene</button>
+          </div>
   </section>
 </div>
 <section id="mind" aria-label="What it has learned">

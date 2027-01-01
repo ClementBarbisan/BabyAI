@@ -25,10 +25,12 @@ const run = fn => async e => {
 const pic = $("pic"), g = pic.getContext("2d", {willReadFrequently: true}), S = 512, PAPER = "#dcdcdc";
 const COLORS = ["#d63031", "#2d5ad2", "#28a046", "#f5cd28", "#8c3caa", "#f08020", "#1e1e1e", "#ffffff"];
 const COLOR_NAMES = ["red", "blue", "green", "yellow", "purple", "orange", "black", "white"];
-const SHAPES = ["circle", "square", "triangle", "star", "heart", "brush"];
+const SHAPES = ["circle", "square", "triangle", "star", "heart"];
+// More paints for the player. What the learner imagines uses only the ones above.
+const PAINTS = [...COLORS, "#8b5a2b", "#f48fb1", "#6ec6ff", "#7f7f7f"], PAINT_NAMES = [...COLOR_NAMES, "brown", "pink", "light blue", "gray"];
 // Everyday things, as parts to paint ("on") and parts to cut out ("off"). Four
 // numbers are an oval (x, y, width, height), more are the corners of a polygon.
-// exam.py reads this list too, so keep it valid JSON.
+// exam.py reads this list, the signs and the faces too, so keep them valid JSON.
 const THINGS = {
   "person": {"on": [[0,-0.72,0.25,0.25], [-0.1,-0.55,0.1,-0.55,0.1,-0.35,-0.1,-0.35], [-0.3,-0.42,0.3,-0.42,0.22,0.28,-0.22,0.28], [-0.3,-0.42,-0.66,0.1,-0.5,0.2,-0.2,-0.14], [0.3,-0.42,0.66,0.1,0.5,0.2,0.2,-0.14], [-0.22,0.2,-0.02,0.2,-0.08,0.97,-0.32,0.97], [0.22,0.2,0.02,0.2,0.08,0.97,0.32,0.97]], "off": []},
   "house": {"on": [[-0.62,-0.1,0.62,-0.1,0.62,0.78,-0.62,0.78], [-0.86,-0.04,0,-0.85,0.86,-0.04], [0.36,-0.78,0.56,-0.78,0.56,-0.2,0.36,-0.2]], "off": [[-0.15,0.3,0.15,0.3,0.15,0.78,-0.15,0.78], [-0.48,0.1,-0.25,0.1,-0.25,0.33,-0.48,0.33], [0.25,0.1,0.48,0.1,0.48,0.33,0.25,0.33]]},
@@ -43,13 +45,33 @@ const THINGS = {
   "key": {"on": [[-0.56,0,0.39,0.39], [-0.25,-0.1,0.96,-0.1,0.96,0.1,-0.25,0.1], [0.5,0.05,0.65,0.05,0.65,0.4,0.5,0.4], [0.8,0.05,0.96,0.05,0.96,0.34,0.8,0.34]], "off": [[-0.6,0,0.18,0.18]]},
   "umbrella": {"on": [[-0.92,0.02,-0.86,-0.32,-0.68,-0.62,-0.38,-0.83,0,-0.92,0.38,-0.83,0.68,-0.62,0.86,-0.32,0.92,0.02,0.61,-0.12,0.31,0.02,0,-0.12,-0.31,0.02,-0.61,-0.12], [-0.06,-0.2,0.06,-0.2,0.06,0.94,-0.34,0.94,-0.34,0.68,-0.22,0.68,-0.22,0.82,-0.06,0.82]], "off": []}
 };
-const FIRST = [...SHAPES.slice(0, 5), "person", "house", "tree", "car"];    // for beginners
-const EVERY = [...SHAPES.slice(0, 5), ...Object.keys(THINGS)];
-// How the newest shape can move. The learner never sees these names, only pictures.
+// Signs, drawn the same way. Each is in one piece: a loose dot would be seen as a second thing.
+const SIGNS = {
+  "question mark": {"on": [[-0.21,-0.47,-0.2,-0.58,-0.17,-0.64,-0.12,-0.69,-0.05,-0.72,0.03,-0.73,0.1,-0.71,0.16,-0.66,0.2,-0.6,0.21,-0.52,0.2,-0.45,0.15,-0.38,0.01,-0.21,-0.14,0.0,-0.14,0.24,-0.07,0.57,0.07,0.57,0.14,0.26,0.18,0.12,0.27,0.01,0.43,-0.17,0.52,-0.34,0.55,-0.53,0.51,-0.72,0.41,-0.89,0.26,-1.01,0.07,-1.07,-0.13,-1.06,-0.3,-0.98,-0.45,-0.84,-0.53,-0.67,-0.55,-0.5], [0,0.75,0.21,0.21]], "off": []},
+  "exclamation mark": {"on": [[-0.24,-0.95,0.24,-0.95,0.08,0.58,-0.08,0.58], [0,0.75,0.21,0.21]], "off": []},
+  "check mark": {"on": [[-0.92,0.08,-0.66,-0.18,-0.28,0.2,0.66,-0.74,0.92,-0.48,-0.28,0.72]], "off": []},
+  "cross": {"on": [[-0.82,-0.56,-0.56,-0.82,0.82,0.56,0.56,0.82], [0.82,-0.56,0.56,-0.82,-0.82,0.56,-0.56,0.82]], "off": []},
+  "arrow": {"on": [[-0.95,-0.2,0.15,-0.2,0.15,-0.62,0.95,0,0.15,0.62,0.15,0.2,-0.95,0.2]], "off": []},
+  "speech bubble": {"on": [[-0.84,-0.95,0.84,-0.95,0.92,-0.87,0.92,0.47,0.84,0.55,-0.84,0.55,-0.92,0.47,-0.92,-0.87], [-0.6,0.1,0,0.5,-0.6,0.95]], "off": [[-0.5,-0.2,0.15,0.15], [0,-0.2,0.15,0.15], [0.5,-0.2,0.15,0.15]]},
+  "hand": {"on": [[0,0.5,0.44,0.44], [-0.44,0.05,0.44,0.05,0.44,0.5,-0.44,0.5], [-0.55,-0.54,-0.44,0.21,-0.26,0.19,-0.37,-0.56], [-0.26,-0.82,-0.21,0.2,-0.03,0.2,-0.08,-0.82], [0.04,-0.82,0.03,0.2,0.21,0.2,0.22,-0.82], [0.34,-0.59,0.26,0.19,0.44,0.21,0.52,-0.57], [-0.46,-0.55,0.09,0.09], [-0.17,-0.82,0.09,0.09], [0.13,-0.82,0.09,0.09], [0.43,-0.58,0.09,0.09], [-0.9,0.21,-0.38,0.71,-0.22,0.53,-0.74,0.03], [-0.82,0.12,0.12,0.12]], "off": []}
+};
+// Emotions. The learner mostly sees outlines, so each face needs one of its own.
+const FACES = {
+  "happy face": {"on": [[0.0,0.0,0.92,0.92]], "off": [[-0.34,-0.28,0.14,0.2], [0.34,-0.28,0.14,0.2], [0.51,0.21,0.45,0.37,0.33,0.5,0.18,0.59,0.0,0.62,-0.18,0.59,-0.33,0.5,-0.45,0.37,-0.51,0.21]]},
+  "sad face": {"on": [[0.0,-0.3,0.62,0.62], [-0.78,0.45,0.22,0.22], [-0.4,-0.12,-0.93,0.29,-0.57,0.53], [0.78,0.45,0.22,0.22], [0.4,-0.12,0.57,0.53,0.93,0.29]], "off": [[-0.21,-0.44,0.09,0.13], [0.21,-0.44,0.09,0.13], [-0.3,-0.03,-0.25,-0.11,-0.18,-0.17,-0.09,-0.21,0.0,-0.22,0.09,-0.21,0.18,-0.17,0.25,-0.11,0.3,-0.03,0.19,0.01,0.16,-0.04,0.12,-0.08,0.06,-0.11,0.0,-0.11,-0.06,-0.11,-0.12,-0.08,-0.16,-0.04,-0.19,0.01]]},
+  "angry face": {"on": [[0.0,-0.97,0.3,-0.52,0.84,-0.49,0.6,0.0,0.84,0.48,0.3,0.52,0.0,0.97,-0.3,0.52,-0.84,0.49,-0.6,0.0,-0.84,-0.49,-0.3,-0.52]], "off": [[-0.46,-0.3,-0.08,-0.12,-0.08,0.04,-0.4,-0.02], [0.46,-0.3,0.08,-0.12,0.08,0.04,0.4,-0.02], [-0.28,0.24,0.28,0.24,0.28,0.38,-0.28,0.38]]},
+  "surprised face": {"on": [[0.0,0.0,0.55,0.96]], "off": [[-0.22,-0.38,0.13,0.17], [0.22,-0.38,0.13,0.17], [0.0,0.38,0.2,0.28]]},
+  "scared face": {"on": [[0.0,0.25,0.62,0.68], [-0.6,0.1,-0.72,-0.9,-0.36,-0.3], [-0.42,-0.1,-0.27,-0.98,-0.02,-0.3], [0.42,-0.1,0.27,-0.98,0.02,-0.3], [0.6,0.1,0.72,-0.9,0.36,-0.3]], "off": [[-0.25,0.05,0.15,0.17], [0.25,0.05,0.15,0.17], [-0.38,0.62,-0.25,0.48,-0.13,0.6,0.0,0.48,0.13,0.6,0.25,0.48,0.38,0.62,0.38,0.74,0.25,0.6,0.13,0.72,0.0,0.6,-0.13,0.72,-0.25,0.6,-0.38,0.74]]},
+  "loving face": {"on": [[0.0,0.3,0.65,0.65], [-0.55,-0.16,-0.68,-0.25,-0.77,-0.35,-0.83,-0.44,-0.87,-0.53,-0.88,-0.6,-0.87,-0.67,-0.84,-0.73,-0.8,-0.76,-0.75,-0.78,-0.69,-0.77,-0.62,-0.74,-0.55,-0.68,-0.48,-0.74,-0.41,-0.77,-0.35,-0.78,-0.3,-0.76,-0.26,-0.73,-0.23,-0.67,-0.22,-0.6,-0.23,-0.53,-0.27,-0.44,-0.33,-0.35,-0.42,-0.25], [0.55,-0.16,0.42,-0.25,0.33,-0.35,0.27,-0.44,0.23,-0.53,0.22,-0.6,0.23,-0.67,0.26,-0.73,0.3,-0.76,0.35,-0.78,0.41,-0.77,0.48,-0.74,0.55,-0.68,0.62,-0.74,0.69,-0.77,0.75,-0.78,0.8,-0.76,0.84,-0.73,0.87,-0.67,0.88,-0.6,0.87,-0.53,0.83,-0.44,0.77,-0.35,0.68,-0.25]], "off": [[-0.25,0.36,-0.32,0.31,-0.37,0.26,-0.4,0.21,-0.42,0.16,-0.42,0.12,-0.42,0.09,-0.4,0.06,-0.38,0.04,-0.35,0.03,-0.32,0.04,-0.29,0.05,-0.25,0.08,-0.21,0.05,-0.18,0.04,-0.15,0.03,-0.12,0.04,-0.1,0.06,-0.08,0.09,-0.08,0.12,-0.08,0.16,-0.1,0.21,-0.13,0.26,-0.18,0.31], [0.25,0.36,0.18,0.31,0.13,0.26,0.1,0.21,0.08,0.16,0.08,0.12,0.08,0.09,0.1,0.06,0.12,0.04,0.15,0.03,0.18,0.04,0.21,0.05,0.25,0.08,0.29,0.05,0.32,0.04,0.35,0.03,0.38,0.04,0.4,0.06,0.42,0.09,0.42,0.12,0.42,0.16,0.4,0.21,0.37,0.26,0.32,0.31], [0.32,0.48,0.29,0.58,0.22,0.67,0.12,0.73,0.0,0.75,-0.12,0.73,-0.22,0.67,-0.29,0.58,-0.32,0.48]]},
+  "sleepy face": {"on": [[-0.35,0.38,0.56,0.56], [0.09,-0.46,0.51,-0.46,0.51,-0.34,0.27,-0.16,0.51,-0.16,0.51,-0.04,0.09,-0.04,0.09,-0.16,0.33,-0.34,0.09,-0.34], [0.47,-0.89,0.89,-0.89,0.89,-0.77,0.65,-0.59,0.89,-0.59,0.89,-0.47,0.47,-0.47,0.47,-0.59,0.71,-0.77,0.47,-0.77], [0.0,0.02,0.14,-0.08,0.24,0.02,0.1,0.14]], "off": [[-0.42,0.33,-0.44,0.38,-0.48,0.42,-0.53,0.44,-0.59,0.45,-0.65,0.44,-0.7,0.42,-0.74,0.38,-0.76,0.33,-0.68,0.32,-0.67,0.34,-0.65,0.36,-0.62,0.37,-0.59,0.37,-0.56,0.37,-0.53,0.36,-0.51,0.34,-0.5,0.32], [0.06,0.33,0.04,0.38,0.0,0.42,-0.05,0.44,-0.11,0.45,-0.17,0.44,-0.22,0.42,-0.26,0.38,-0.28,0.33,-0.2,0.32,-0.19,0.34,-0.17,0.36,-0.14,0.37,-0.11,0.37,-0.08,0.37,-0.05,0.36,-0.03,0.34,-0.02,0.32], [-0.35,0.68,0.11,0.13]]}
+};
+const DRAWN = {...THINGS, ...SIGNS, ...FACES};
+const FIRST = [...SHAPES, "person", "house", "tree", "car"];    // for beginners
+const MORE = [...SHAPES, ...Object.keys(THINGS)];
+const MOST = [...MORE, ...Object.keys(SIGNS)];       // from lesson 40 on
+const EVERY = [...MOST, ...Object.keys(FACES)];      // from lesson 80 on
+// How a thing can move. The learner never sees these names, only pictures.
 const MOVES = ["still", "fall", "rise", "left", "right", "jump", "shake", "grow", "shrink", "spin"];
-let shape = "circle", color = COLORS[0], move = "still", past = [], blank = true;
-let last = null;   // the newest shape, so the pickers can still change it
-
 function path(c, kind, x, y, r) {
   c.beginPath();
   if (kind === "circle") c.arc(x, y, r, 0, 7);
@@ -67,15 +89,22 @@ function path(c, kind, x, y, r) {
   c.closePath();
 }
 const cut = el("canvas", {width: S, height: S}), cc = cut.getContext("2d");
-function stamp(c, kind, fill, x, y, r, turn = 0) {
-  if (THINGS[kind]) {      // made on a sheet of its own, so that windows show what is behind
+function stamp(c, kind, fill, x, y, r, turn = 0, own) {
+  if (kind === "paint") {        // made by hand, kept as a picture
+    c.save();
+    c.translate(x, y); c.rotate(turn); c.scale(r / own.r0, r / own.r0);
+    c.drawImage(own.bmp, -own.x0, -own.y0);
+    c.restore();
+    return;
+  }
+  if (DRAWN[kind]) {      // made on a sheet of its own, so that windows show what is behind
     cc.clearRect(0, 0, S, S);
     cc.save();
     cc.translate(x, y); cc.rotate(turn); cc.scale(r, r);
     cc.fillStyle = fill;
     for (const part of ["on", "off"]) {
       if (part === "off") cc.globalCompositeOperation = "destination-out";
-      for (const p of THINGS[kind][part]) {
+      for (const p of DRAWN[kind][part]) {
         cc.beginPath();
         if (p.length === 4) cc.ellipse(...p, 0, 0, 7);
         else for (let i = 0; i < p.length; i += 2) cc.lineTo(p[i], p[i + 1]);
@@ -92,17 +121,18 @@ function stamp(c, kind, fill, x, y, r, turn = 0) {
   c.restore();
 }
 // Make room for a movement, so that it stays inside the picture.
-function fit([kind, fill, x, y, r, move = "still"]) {
-  if (move === "still") return {kind, fill, x, y, r, move};
+function fit(it) {
+  let {kind, fill, x, y, size: r, move} = it;
+  if (move === "still") return {kind, fill, x, y, r, move, own: it};
   r = Math.min(Math.max(r, 45), 140);
   const reach = move === "grow" || move === "shrink" ? r * 1.7 : r;
   const near = (v, a, b) => Math.min(Math.max(v, a), b), lo = reach + 14, hi = S - lo, go = 170;
   x = near(x, move === "left" ? lo + go : move === "shake" ? lo + 40 : lo, move === "right" ? hi - go : move === "shake" ? hi - 40 : hi);
   y = near(y, move === "rise" || move === "jump" ? lo + go : lo, move === "fall" ? hi - go : hi);
-  return {kind, fill, x, y, r: move === "shrink" ? r * 1.7 : r, move};
+  return {kind, fill, x, y, r: move === "shrink" ? r * 1.7 : r, move, own: it};
 }
 // The shape at time t, from 0 to 1.
-function at({kind, fill, x, y, r, move}, t) {
+function at({kind, fill, x, y, r, move, own}, t) {
   if (move === "fall") y += 170 * t;
   if (move === "rise") y -= 170 * t;
   if (move === "left") x -= 170 * t;
@@ -111,93 +141,130 @@ function at({kind, fill, x, y, r, move}, t) {
   if (move === "shake") x += 40 * Math.sin(6 * Math.PI * t);
   if (move === "grow") r *= 1 + .7 * t;
   if (move === "shrink") r /= 1 + .7 * t;
-  return [kind, fill, x, y, r, move === "spin" ? 2.4 * t : 0];
+  return [kind, fill, x, y, r, move === "spin" ? 2.4 * t : 0, own];
 }
-const film = $("film"), fg = film.getContext("2d"), slow = matchMedia("(prefers-reduced-motion: reduce)");
-let began = 0, next = 0;
+/* ---------- the scene the player draws ---------- */
+// A scene is a list of things, the last one on top, maybe over a photo. A thing
+// is a sticker or something painted: strokes that touch belong to one thing.
+const MOST_THINGS = 12, slow = matchMedia("(prefers-reduced-motion: reduce)");
+let things = [], photo = null, picked = null, past = [];
+let tool = "brush", hold = null, color = COLORS[0], began = 0, next = 0;
+const still = it => ({...it, move: "still"});
+const empty = () => !things.length && !photo;
+
+function paint(c, list, t, under) {
+  c.fillStyle = PAPER; c.fillRect(0, 0, S, S);
+  if (under) c.drawImage(under, 0, 0);
+  for (const it of list) stamp(c, ...at(fit(it), t));
+}
+// Draw the scene again. Movements play, rest and start over.
 function play() {
   began = performance.now();
   cancelAnimationFrame(next);
   tick(began);
 }
 function tick(now) {
-  const moves = last && last.move !== "still", pointing = $("boxes").childElementCount;
-  film.hidden = !moves || pointing > 0;
-  if (!moves) return;
-  const T = (now - began) / 1500, t = slow.matches ? T : T % 1.6;   // plays, rests, starts again
-  fg.putImageData(last.under, 0, 0);
-  stamp(fg, ...at(last, Math.min(Math.max(t, 0), 1)));
-  next = requestAnimationFrame(tick);
+  // While painting everything stands still, so that the brush lands where it should.
+  const shown = tool === "move" ? things : things.map(still);
+  const moves = shown.some(i => i.move !== "still") && !$("boxes").childElementCount;
+  const T = (now - began) / 1500, t = moves ? Math.min(Math.max(slow.matches ? T : T % 1.6, 0), 1) : 0;
+  paint(g, shown, t, photo);
+  if (hold?.wet) g.drawImage(hold.wet.canvas, 0, 0);
+  const ring = $("picked");
+  ring.hidden = !picked || tool !== "move";
+  if (!ring.hidden) {
+    const [, , x, y, r] = at(fit(picked), t), q = r + 10;
+    ring.style.cssText = `left:${(x - q) / S * 100}%;top:${(y - q) / S * 100}%;width:${q / S * 200}%;height:${q / S * 200}%`;
+  }
+  if (moves && !(slow.matches && T > 1)) next = requestAnimationFrame(tick);
 }
-function wipe() { last = null; g.fillStyle = PAPER; g.fillRect(0, 0, S, S); blank = true; $("boxes").replaceChildren(); play(); }
-function place(...what) {
-  last = {under: g.getImageData(0, 0, S, S), size: what[4], ...fit(what)};
-  stamp(g, ...at(last, 0));
-  blank = false;
+// After any change: show it, and make the buttons match the picked thing.
+function update() {
+  $("boxes").replaceChildren();
+  if (empty() && tool !== "fill") tool = "brush";      // nothing to move or rub out
+  $("hint").hidden = !empty();
+  $("remove").disabled = !picked;
+  $("undo").disabled = !past.length;
+  $("clear").disabled = empty();
+  if (picked) $("size").value = picked.size;
+  press("colorpick", $("colorpick").children[PAINTS.indexOf(tool === "move" && picked && picked.kind !== "paint" ? picked.fill : color)]);
+  press("movepick", $("movepick").children[MOVES.indexOf(picked?.move || "still")]);
+  for (const b of $("movepick").children) b.disabled = !picked;
+  for (const b of $("toolpick").children) b.setAttribute("aria-pressed", b.dataset.tool === tool);
+  $("sizerow").hidden = tool !== "move"; $("size").disabled = !picked;
+  $("thickrow").hidden = tool === "move" || tool === "fill";
+  pic.style.cursor = tool === "move" ? "grab" : "crosshair";
   play();
 }
-// Picking a shape, color or size changes the picture straight away.
-function restyle(change) {
-  $("boxes").replaceChildren();
-  // Nothing to change yet: start with a new shape, also on top of a photo.
-  if (shape !== "brush" && (blank || (!last && (change.kind || (change.move && change.move !== "still"))))) { keep(); place(shape, color, S / 2, S / 2, +$("size").value, move); return; }
-  if (!last) return;
-  if (!("r" in change)) keep();   // the slider fires too often to remember every step
-  const l = {...last, ...change};
-  g.putImageData(last.under, 0, 0);
-  place(l.kind, l.fill, l.x, l.y, change.r ?? l.size, l.move);
+function keep() { past.push([things.map(i => ({...i})), photo, things.indexOf(picked)]); if (past.length > 40) past.shift(); offer(); }
+function add(it) { things.push(it); picked = it; }
+function full() {
+  if (things.length < MOST_THINGS) return false;
+  note(`A scene can hold ${MOST_THINGS} separate things. Remove one first.`);
+  return true;
 }
-function keep() { past.push([g.getImageData(0, 0, S, S), blank, last]); if (past.length > 25) past.shift(); }
+// Two different things in one color look like a pair to the learner, so a new
+// kind of thing gets a color of its own. The same thing again keeps its color.
+function colorFor(kind) {
+  const twin = things.findLast(i => i.kind === kind);
+  if (twin) return twin.fill;
+  const used = new Set(things.map(i => i.fill));
+  return used.has(color) ? COLORS.find(c => !used.has(c)) || color : color;
+}
+const SPOTS = [[256, 256], [404, 256], [108, 256], [256, 108], [256, 404], [404, 108], [108, 108], [404, 404], [108, 404]];
+function addThing(kind, x, y) {
+  if (full()) return;
+  keep();
+  const size = +$("size").value, room = ([a, b]) => Math.min(999, ...things.map(i => Math.hypot(a - i.x, b - i.y) - i.size - size));
+  if (x === undefined) [x, y] = SPOTS.find(p => room(p) > 4) || SPOTS.reduce((a, b) => room(b) > room(a) ? b : a);
+  color = colorFor(kind);
+  add({kind, fill: color, x, y, size, move: "still"});
+  tool = "move";
+  update();
+}
+function change(what, quiet) {
+  if (!picked) return;
+  if (!quiet) keep();
+  Object.assign(picked, what);
+  update();
+}
 
-const small = el("canvas", {width: 128, height: 128}), sg = small.getContext("2d", {willReadFrequently: true});
-const dot = el("canvas", {width: 64, height: 64}), dg = dot.getContext("2d", {willReadFrequently: true});
-const tiny = el("canvas", {width: 72, height: 72}), tg = tiny.getContext("2d");
+const sheet = side => el("canvas", {width: side, height: side}).getContext("2d", {willReadFrequently: true});
+const sg = sheet(128), dg = sheet(64), tg = sheet(72), dc = sheet(S);
 sg.imageSmoothingQuality = dg.imageSmoothingQuality = tg.imageSmoothingQuality = "high";
-function pixels(from = pic, c = sg) {
+function pixels(c) {
   const side = c.canvas.width;
-  c.drawImage(from, 0, 0, side, side);
+  c.drawImage(dc.canvas, 0, 0, side, side);
   const d = c.getImageData(0, 0, side, side).data;
   let s = "";
   for (let i = 0; i < d.length; i += 4) s += String.fromCharCode(d[i], d[i + 1], d[i + 2]);
   return btoa(s);
 }
-const draft = el("canvas", {width: S, height: S}), dc = draft.getContext("2d", {willReadFrequently: true});
-// Later moments of a picture whose newest shape moves.
-function moments(under, it) {
-  if (!it || it.move === "still") return [];
-  return Array.from({length: 8}, (_, i) => {
-    dc.putImageData(under, 0, 0);
-    stamp(dc, ...at(it, i / 7));
-    return pixels(draft, dg);
-  });
-}
-function shot() {
-  if (blank) return {};
-  let from = pic;
-  if (last && last.move !== "still") {      // the small copy shows the trail
-    dc.putImageData(last.under, 0, 0);
-    const trail = last.move === "shrink" ? [0, .5, 1] : last.move === "grow" ? [1, .5, 0] : [0, .5, last.move === "jump" ? 0 : 1];
-    trail.forEach((t, i) => { dc.globalAlpha = [.3, .5, 1][i]; stamp(dc, ...at(last, t)); });
-    dc.globalAlpha = 1;
-    from = draft;
+// What the learner gets to see of a scene: the picture, and 8 later moments if
+// something moves. The small copy for people shows the trail.
+function view(list, under) {
+  paint(dc, list, 0, under);
+  const seen = {pixels: pixels(sg), frames: []};
+  if (list.some(i => i.move !== "still")) {
+    for (let i = 0; i < 8; i++) { paint(dc, list, i / 7, under); seen.frames.push(pixels(dg)); }
+    paint(dc, [], 0, under);
+    for (const it of list) {
+      const m = it.move, trail = m === "still" ? [0] : m === "shrink" ? [0, .5, 1] : m === "grow" ? [1, .5, 0] : [0, .5, m === "jump" ? 0 : 1];
+      trail.forEach((t, i) => { dc.globalAlpha = trail.length > 1 ? [.3, .5, 1][i] : 1; stamp(dc, ...at(fit(it), t)); });
+      dc.globalAlpha = 1;
+    }
   }
-  tg.drawImage(from, 0, 0, 72, 72);
-  return {pixels: pixels(), thumb: tiny.toDataURL("image/jpeg", .85), frames: moments(last?.under, last)};
+  tg.drawImage(dc.canvas, 0, 0, 72, 72);
+  seen.thumb = tg.canvas.toDataURL("image/jpeg", .85);
+  return seen;
 }
-// How a made-up picture would look to the learner, without showing it.
-function preview(made) {
-  dc.fillStyle = PAPER; dc.fillRect(0, 0, S, S);
-  for (const m of made.slice(0, -1)) stamp(dc, ...at(fit(m), 0));
-  const under = dc.getImageData(0, 0, S, S), it = fit(made.at(-1));
-  stamp(dc, ...at(it, 0));
-  return {pixels: pixels(draft), frames: moments(under, it)};
-}
+const shot = () => empty() ? {} : view(things, photo);
 
-// Makes up a picture, as a list of shapes to draw.
+// Makes up a scene. The learner imagines these to find something to ask about.
 function invent(simple) {
   const any = a => a[Math.floor(Math.random() * a.length)], rnd = (a, b) => a + Math.random() * (b - a);
-  const made = [], put = (...a) => made.push(a);
-  const one = () => [any(simple ? FIRST : EVERY), any(COLORS)];
+  const made = [], put = (kind, fill, x, y, size, move = "still") => made.push({kind, fill, x, y, size, move});
+  const one = () => [any(simple ? FIRST : lessons < 40 ? MORE : lessons < 80 ? MOST : EVERY), any(COLORS)];
   const u = simple ? 0 : Math.random();
   if (!simple && Math.random() < .35) {
     const m = any(MOVES.slice(1)), [k, c] = one();
@@ -220,97 +287,370 @@ function invent(simple) {
   }
   return made;
 }
-// Shapes are placed one by one, so the pickers can still change the newest.
-function showShapes(made) { keep(); wipe(); for (const m of made) place(...m); pickMove(last.move); }
 
-for (const s of [...SHAPES, ...Object.keys(THINGS)]) {
+/* palette */
+for (const s of [...SHAPES, ...Object.keys(DRAWN)]) {
   const b = el("button", {title: s, type: "button"});
-  b.setAttribute("aria-label", s);
-  b.setAttribute("aria-pressed", s === shape);
-  const c = el("canvas", {width: 48, height: 48, style: "width:24px;height:24px"}), x = c.getContext("2d");
-  if (s === "brush") {
-    x.lineWidth = 8; x.lineCap = "round"; x.strokeStyle = "#1d1a2b";
-    x.beginPath(); x.moveTo(6, 36); x.bezierCurveTo(16, 0, 28, 52, 42, 12); x.stroke();
-  } else stamp(x, s, "#1d1a2b", 24, 25, 21);
+  b.setAttribute("aria-label", "Add " + s);
+  const c = el("canvas", {width: 48, height: 48, style: "width:28px;height:28px"}), x = c.getContext("2d");
+  stamp(x, s, "#1d1a2b", 24, 25, 21);
   b.append(c);
-  b.onclick = () => { shape = s; press("shapepick", b); press("thingpick", b); if (s !== "brush") restyle({kind: s}); };
-  $(THINGS[s] ? "thingpick" : "shapepick").append(b);
+  b.onclick = () => addThing(s);
+  $(FACES[s] ? "facepick" : SIGNS[s] ? "signpick" : THINGS[s] ? "thingpick" : "shapepick").append(b);
 }
-COLORS.forEach((c, i) => {
-  const b = el("button", {title: COLOR_NAMES[i], type: "button"}, el("span", {style: "background:" + c}));
-  b.setAttribute("aria-label", COLOR_NAMES[i]);
-  b.setAttribute("aria-pressed", c === color);
-  b.onclick = () => { color = c; press("colorpick", b); restyle({fill: c}); };
+for (const tab of $("tabs").children) tab.onclick = () => {
+  for (const t of $("tabs").children) { t.setAttribute("aria-pressed", t === tab); $(t.dataset.row).hidden = t !== tab; }
+};
+for (const b of $("toolpick").children) b.onclick = () => { tool = b.dataset.tool; update(); };
+PAINTS.forEach((c, i) => {
+  const b = el("button", {title: PAINT_NAMES[i], type: "button"}, el("span", {style: "background:" + c}));
+  b.setAttribute("aria-label", PAINT_NAMES[i]);
+  b.onclick = () => {
+    color = c;
+    if (tool === "move" && picked && picked.kind !== "paint") return change({fill: c});
+    if (tool === "eraser" || tool === "move") tool = "brush";
+    update();
+  };
   $("colorpick").append(b);
 });
 for (const m of MOVES) {
   const b = el("button", {type: "button", textContent: m[0].toUpperCase() + m.slice(1)});
-  b.setAttribute("aria-pressed", m === move);
   b.onclick = () => {
-    pickMove(m);
-    restyle({move: m});
-    if (m === "spin" && last?.kind === "circle") note("A circle looks the same when it spins. Pick another shape to see it.");
+    tool = "move";       // where it can be seen moving
+    change({move: m});
+    if (m === "spin" && picked?.kind === "circle") note("A circle looks the same when it spins. Pick another shape to see it.");
   };
   $("movepick").append(b);
 }
-function pickMove(m) { move = m; press("movepick", $("movepick").children[MOVES.indexOf(m)]); }
-function press(group, b) { for (const o of $(group).children) o.setAttribute("aria-pressed", o === b); }
+function press(group, b, on = true) { for (const o of $(group).children) if (o.hasAttribute("aria-pressed") || o === b) o.setAttribute("aria-pressed", o === b && on); }
 
-let pen = null;
-const spot = e => { const b = pic.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * S, (e.clientY - b.top) / b.height * S]; };
-pic.onpointerdown = e => {
-  keep();
-  $("boxes").replaceChildren();
-  blank = false;
-  const [x, y] = spot(e), r = +$("size").value;
-  if (shape !== "brush") return place(shape, color, x, y, r, move);
-  last = null;
-  play();
-  pic.setPointerCapture(e.pointerId);
-  pen = [x, y];
-  stamp(g, "circle", color, x, y, r / 5);
-};
-pic.onpointermove = e => {
-  if (!pen) return;
-  const p = spot(e);
-  g.strokeStyle = color; g.lineWidth = $("size").value / 2.5; g.lineCap = "round";
-  g.beginPath(); g.moveTo(...pen); g.lineTo(...p); g.stroke();
-  pen = p;
-};
-pic.onpointerup = pic.onpointercancel = () => { pen = null; };
-$("size").oninput = () => restyle({r: +$("size").value});
-$("undo").onclick = () => { const p = past.pop(); if (p) { g.putImageData(p[0], 0, 0); [, blank, last] = p; pickMove(last?.move || "still"); play(); $("boxes").replaceChildren(); } };
-$("clear").onclick = () => { keep(); wipe(); };
-$("random").onclick = () => showShapes(invent());
-let lessons = 0;
-// ask: true when it may ask a question instead, "only" when it must.
-async function nextPicture(ask) {
-  // Beginners get one thing at a time; pairs and groups come later.
-  const all = Array.from({length: 8}, () => invent(lessons < 12));
-  const {pick, question} = await api("curious", {pictures: all.map(preview), ask: !!ask});
-  if (!question && ask === "only") return false;
-  showShapes(all[question ? question.pick : pick]);
-  if (question) wonder(question.word, shot());
-  return true;
+/* painting */
+const layer = () => sheet(S);
+const flat = it => { const c = layer(); stamp(c, ...at(fit(still(it)), 0)); return c; };
+// A painted thing from a layer, or null when nothing is left on it.
+function painted(c, move = "still") {
+  const d = new Uint32Array(c.getImageData(0, 0, S, S).data.buffer);
+  let l = S, r = -1, t = S, b = -1;
+  for (let i = 0; i < d.length; i++) if (d[i] >>> 24 > 60) {
+    const x = i % S, y = i / S | 0;
+    if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y;
+  }
+  if (r < 0) return null;
+  const x = (l + r) / 2, y = (t + b) / 2, size = Math.max(r - l, b - t, 24) / 2;
+  return {kind: "paint", fill: color, bmp: c.canvas, x, y, size, x0: x, y0: y, r0: size, move};
 }
-$("curious").onclick = run(async () => {
-  await nextPicture();
-  note("It picked the picture it understands least. Tell it what this is.");
-});
-$("quiz").onclick = run(async () => {
-  if (!await nextPicture("only")) note("It has nothing to ask right now. New words will give it new questions.");
-});
+// Where a layer has paint, on a coarse grid.
+const grid = sheet(128);
+function cells(c) {
+  grid.clearRect(0, 0, 128, 128);
+  grid.drawImage(c.canvas, 0, 0, 128, 128);
+  const d = grid.getImageData(0, 0, 128, 128).data, on = new Uint8Array(128 * 128);
+  for (let i = 0; i < on.length; i++) on[i] = d[4 * i + 3] > 40;
+  return on;
+}
+// Is there paint nearly all around this spot? Eyes belong to the face around them.
+function around(on, x, y) {
+  let hits = 0;
+  for (let k = 0; k < 8; k++) {
+    const dx = Math.cos(k * Math.PI / 4), dy = Math.sin(k * Math.PI / 4);
+    for (let q = 1; q < 180; q++) {
+      const a = Math.round(x / 4 + dx * q), b = Math.round(y / 4 + dy * q);
+      if (a < 0 || b < 0 || a > 127 || b > 127) break;
+      if (on[b * 128 + a]) { hits++; break; }
+    }
+  }
+  return hits >= 7;
+}
+// Put new paint into the scene, joined to the things it touches.
+function join(fresh, reach, beneath, only) {
+  const own = painted(fresh);
+  if (!own) return;
+  const near = cells(reach), mine = cells(fresh), all = layer(), rest = [];
+  let move = "still", under = false;
+  if (beneath) all.drawImage(fresh.canvas, 0, 0);
+  for (const it of things) {
+    const c = flat(it), on = cells(c);
+    if (only ? it === only : on.some((v, i) => v && near[i]) || around(on, own.x, own.y) || around(mine, it.x, it.y)) {
+      all.drawImage(c.canvas, 0, 0);
+      move = it.move; under = true;
+    } else rest.push(it);
+  }
+  if (!under && full()) return past.pop();
+  if (!beneath) all.drawImage(fresh.canvas, 0, 0);
+  things = rest;
+  add(painted(all, move));
+}
+function line(c, points, width, ink) {
+  c.strokeStyle = c.fillStyle = ink; c.lineWidth = width; c.lineCap = c.lineJoin = "round";
+  c.beginPath(); c.moveTo(...points[0]);
+  for (let i = 1; i < points.length - 1; i++) {      // through the middles, so that it runs smoothly
+    const [a, b] = [points[i], points[i + 1]];
+    c.quadraticCurveTo(...a, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+  }
+  const end = points.at(-1);
+  c.lineTo(end[0] + (points.length === 1 ? .1 : 0), end[1]);
+  c.stroke();
+}
+function endStroke({points, width, erase}) {
+  const fresh = layer(), reach = layer();
+  line(fresh, points, width, erase ? "#000" : color);
+  if (!erase) { line(reach, points, width + 20, "#000"); return join(fresh, reach); }
+  const rubbed = cells(fresh);
+  things = things.flatMap(it => {
+    const c = flat(it);
+    if (!cells(c).some((v, i) => v && rubbed[i])) return [it];
+    c.globalCompositeOperation = "destination-out";
+    c.drawImage(fresh.canvas, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    const left = painted(c, it.move);
+    return left ? [left] : [];
+  });
+  picked = things.at(-1) || null;
+}
+function flood(open, start) {
+  const seen = new Uint8Array(S * S), todo = [start];
+  let edge = false;
+  seen[start] = 1;
+  while (todo.length) {
+    const i = todo.pop(), a = i % S;
+    if (a === 0 || a === S - 1 || i < S || i >= S * S - S) edge = true;
+    for (const j of [a ? i - 1 : -1, a < S - 1 ? i + 1 : -1, i - S, i + S])
+      if (j >= 0 && j < S * S && !seen[j] && open[j]) { seen[j] = 1; todo.push(j); }
+  }
+  return {seen, edge};
+}
+// Make marked places k pixels thicker on every side.
+function spread(on, k) {
+  for (const [step, side] of [[1, S], [S, 1]]) {
+    const out = new Uint8Array(S * S);
+    for (let row = 0; row < S; row++)
+      for (let q = 0, last = -999; q < S + k; q++) {
+        if (q < S && on[row * side + q * step]) last = q;
+        if (q >= k && q - last <= 2 * k) out[row * side + (q - k) * step] = 1;
+      }
+    on = out;
+  }
+  return on;
+}
+// The paint bucket: color everything of one color that hangs together.
+function fill(x, y) {
+  x = Math.round(Math.min(Math.max(x, 0), S - 1)); y = Math.round(Math.min(Math.max(y, 0), S - 1));
+  paint(dc, things.map(still), 0, photo);
+  const d = dc.getImageData(0, 0, S, S).data, o = 4 * (y * S + x), from = [d[o], d[o + 1], d[o + 2]];
+  const like = new Uint8Array(S * S), start = y * S + x;
+  for (let i = 0; i < like.length; i++)
+    like[i] = Math.abs(d[4 * i] - from[0]) + Math.abs(d[4 * i + 1] - from[1]) + Math.abs(d[4 * i + 2] - from[2]) < 70;
+  let {seen, edge} = flood(like, start);
+  // Hand-drawn outlines have small gaps. If the paint runs out, try again with
+  // thicker walls, then let it flow up to the real lines.
+  for (let k = 3; edge && k <= 12; k += 3) {
+    const walls = spread(like.map(v => !v), k);
+    if (walls[start]) break;
+    const again = flood(walls.map(v => !v), start);
+    if (!again.edge) { edge = false; seen = spread(again.seen, k + 1).map((v, i) => v && like[i]); }
+  }
+  const only = things.findLast(it => flat(it).getImageData(x, y, 1, 1).data[3] > 100);
+  if (!only && edge) return note("The paint would run over the whole page. Close the outline first, or tap inside a closed shape.");
+  const spill = layer(), im = spill.createImageData(S, S), ink = new Uint32Array(im.data.buffer), q = color;
+  const rgb = [1, 3, 5].map(k => parseInt(q.slice(k, k + 2), 16)), dye = (255 << 24 | rgb[2] << 16 | rgb[1] << 8 | rgb[0]) >>> 0;
+  for (let i = 0; i < seen.length; i++) if (seen[i]) for (const j of [i, i - 1, i + 1, i - S, i + S, i - 2, i + 2, i - 2 * S, i + 2 * S]) if (j >= 0 && j < ink.length) ink[j] = dye;
+  spill.putImageData(im, 0, 0);
+  keep();
+  if (only) {        // a new color for paint that is already there, kept inside its thing
+    const c = flat(only);
+    spill.globalCompositeOperation = "destination-in";
+    spill.drawImage(c.canvas, 0, 0);
+    spill.globalCompositeOperation = "source-over";
+  }
+  join(spill, spill, !only, only);
+  update();
+}
+
+/* mouse, finger and keyboard on the scene */
+const spot = e => { const b = pic.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * S, (e.clientY - b.top) / b.height * S]; };
+const inside = v => Math.min(Math.max(v, 10), S - 10);
+function under(x, y) {
+  return things.findLast(it => {
+    const now = at(fit(it), 0);
+    if (Math.hypot(x - now[2], y - now[3]) < Math.max(now[4] * .6, 26)) return true;
+    dc.clearRect(0, 0, S, S);
+    stamp(dc, ...now);
+    const b = 10, d = dc.getImageData(Math.round(x) - b, Math.round(y) - b, 2 * b, 2 * b).data;
+    return d.some((v, i) => i % 4 === 3 && v > 100);
+  });
+}
+pic.onpointerdown = e => {
+  if (e.button || hold) return;
+  const [x, y] = spot(e);
+  if (tool === "fill") return fill(x, y);
+  pic.setPointerCapture(e.pointerId);
+  if (tool !== "move") {
+    keep();
+    hold = {points: [[x, y]], width: +$("thick").value, erase: tool === "eraser", wet: layer()};
+    $("hint").hidden = true;
+    $("boxes").replaceChildren();
+    return wetten();
+  }
+  picked = under(x, y) || null;
+  if (picked) { const f = fit(picked); hold = {it: picked, dx: f.x - x, dy: f.y - y, moved: false}; }
+  update();
+};
+function wetten() {
+  hold.wet.clearRect(0, 0, S, S);
+  line(hold.wet, hold.points, hold.width, hold.erase ? PAPER : color);
+  play();
+}
+pic.onpointermove = e => {
+  if (!hold) return;
+  const [x, y] = spot(e), it = hold.it;
+  if (hold.points) {
+    for (const p of e.getCoalescedEvents?.() || []) hold.points.push(spot(p));
+    hold.points.push([x, y]);
+    return wetten();
+  }
+  if (!hold.moved) {
+    if (Math.hypot(x + hold.dx - fit(it).x, y + hold.dy - fit(it).y) < 4) return;
+    keep(); hold.moved = true;
+  }
+  it.x = inside(x + hold.dx); it.y = inside(y + hold.dy);
+  update();
+};
+pic.onpointerup = pic.onpointercancel = () => {
+  const done = hold;
+  hold = null;
+  if (done?.points) endStroke(done);
+  if (done) update();
+};
+pic.onkeydown = e => {
+  const step = {ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16]}[e.key];
+  if ((e.ctrlKey || e.metaKey) && e.key === "z") $("undo").onclick();
+  else if (step && picked) change({x: inside(picked.x + step[0]), y: inside(picked.y + step[1])});
+  else if (e.key === "Enter" && things.length) { tool = "move"; picked = things[(things.indexOf(picked) + 1) % things.length]; update(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && picked) $("remove").onclick();
+  else return;
+  e.preventDefault();
+};
+let sliding = false;
+$("size").oninput = () => { if (picked && !sliding) keep(); sliding = true; change({size: +$("size").value}, true); };
+$("size").onchange = () => { sliding = false; };
+$("remove").onclick = () => { if (!picked) return; keep(); things = things.filter(i => i !== picked); picked = things.at(-1) || null; update(); };
+$("undo").onclick = () => { const p = past.pop(); if (!p) return; [things, photo] = p; picked = things[p[2]] || null; update(); };
+function wipe() { if (empty()) return; keep(); things = []; photo = picked = null; update(); }
+$("clear").onclick = wipe;
+$("random").onclick = () => { keep(); things = invent(lessons < 12); photo = null; picked = things.at(-1); tool = "move"; update(); };
 $("upload").onclick = () => $("file").click();
 $("file").onchange = run(async () => {
-  const f = $("file").files[0];
+  const files = [...$("file").files];
   $("file").value = "";
-  if (!f) return;
+  for (const f of files) await bring(f);
+});
+// Images can also be dropped on the page or pasted.
+addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+addEventListener("drop", run(async e => { for (const f of e.dataTransfer?.files || []) await bring(f); }));
+addEventListener("paste", e => {
+  const files = [...e.clipboardData?.files || []].filter(f => f.type.startsWith("image/"));
+  if (files.length) run(async () => { for (const f of files) await bring(f); })(e);      // text is pasted as usual
+});
+// An image on a plain or see-through background becomes a thing to move around.
+// Anything else, such as a photo of a room, fills the page.
+async function bring(file) {
   let img;
-  try { img = await createImageBitmap(f); } catch { throw Error("That file could not be opened as a picture."); }
-  keep(); wipe();
-  const k = Math.max(S / img.width, S / img.height);
-  g.drawImage(img, (S - img.width * k) / 2, (S - img.height * k) / 2, img.width * k, img.height * k);
-  blank = false;
+  try { img = await createImageBitmap(file); } catch { throw Error("That file could not be opened as an image."); }
+  const k = 280 / Math.max(img.width, img.height), w = Math.max(img.width * k, 1), h = Math.max(img.height * k, 1);
+  const c = layer();
+  c.imageSmoothingQuality = "high";
+  c.drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
+  if (cutOut(c, Math.round((S - w) / 2), Math.round((S - h) / 2), Math.round(w), Math.round(h))) {
+    const it = painted(c);
+    if (!it) return note("That image is empty.");
+    if (full()) return;
+    keep();
+    const r = ([a, b]) => Math.min(...things.map(i => Math.hypot(a - i.x, b - i.y) - i.size));
+    if (things.length) {          // next to what is already there
+      it.size = Math.min(it.size, 80);
+      [it.x, it.y] = SPOTS.reduce((a, b) => r(b) > r(a) ? b : a);
+    }
+    add(it);
+    tool = "move";
+    return update();
+  }
+  keep();
+  const q = Math.max(S / img.width, S / img.height);
+  photo = el("canvas", {width: S, height: S});
+  photo.getContext("2d").drawImage(img, (S - img.width * q) / 2, (S - img.height * q) / 2, img.width * q, img.height * q);
+  things = []; picked = null;
+  update();
+  note("This image has a busy background, so it fills the page and the learner sees it as one thing. Images on a plain background work better.");
+}
+// Take away a plain background. False when there is none.
+function cutOut(c, l, t, w, h) {
+  const im = c.getImageData(0, 0, S, S), d = im.data, rim = [];
+  for (let x = l + 1; x < l + w - 1; x++) rim.push((t + 1) * S + x, (t + h - 2) * S + x);
+  for (let y = t + 1; y < t + h - 1; y++) rim.push(y * S + l + 1, y * S + l + w - 2);
+  if (rim.filter(i => d[4 * i + 3] < 40).length > rim.length * .3) return true;      // see-through already
+  const mid = [0, 1, 2].map(k => rim.map(i => d[4 * i + k]).sort((a, b) => a - b)[rim.length >> 1]);
+  const off = i => Math.abs(d[4 * i] - mid[0]) + Math.abs(d[4 * i + 1] - mid[1]) + Math.abs(d[4 * i + 2] - mid[2]);
+  if (rim.filter(i => off(i) < 60).length < rim.length * .75) return false;
+  // From the edges inward, so that a white shirt on white paper stays whole.
+  const open = new Uint8Array(S * S);
+  for (let i = 0; i < open.length; i++) open[i] = d[4 * i + 3] < 200 || off(i) < 60;
+  const {seen} = flood(open, 0), soft = spread(seen, 1);
+  for (let i = 0; i < open.length; i++) if (seen[i] || soft[i] && off(i) < 150) d[4 * i + 3] = 0;
+  c.putImageData(im, 0, 0);
+  return true;
+}
+
+/* ---------- what it asks of the player ---------- */
+let lessons = 0, asked = 0, wanted = null, wishes = [];
+const dream = () => Array.from({length: 8}, () => view(invent(lessons < 12)));
+// "red?" about a picture it imagines.
+async function quiz() {
+  const all = dream(), {question} = await api("curious", {pictures: all, ask: true});
+  if (question) wonder(question.word, all[question.pick]);
+  return !!question;
+}
+// A sentence of its own, for the player to draw.
+async function wish() {
+  let text = null;       // most scenes hold something it has no word for, so try a few times
+  for (let i = 0; i < 4 && !text; i++) ({text} = await api("imagine", {pictures: dream(), not: wishes.slice(-3)}));
+  if (!text) return false;
+  wishes.push(text);
+  wanted = text;
+  $("wanted").textContent = text;
+  offer();
+  $("wish").hidden = false;
+  return true;
+}
+function offer() {
+  $("wishsay").textContent = "Paint it, then press “Here it is”.";
+  $("show").textContent = "Here it is";
+}
+function endWish() { wanted = null; $("wish").hidden = true; }
+// Now and then it takes a turn: a drawing to make, or a yes or no question.
+async function itsTurn() {
+  if (wanted) return;
+  asked++;
+  if (asked % 2 ? !await wish() : !await quiz()) asked % 2 ? await quiz() : await wish();
+}
+$("ask").onclick = run(async () => { if (!await wish()) note("It does not know enough words to ask for a drawing yet. Tell it about a few more scenes."); });
+$("quiz").onclick = run(async () => { if (!await quiz()) note("It has nothing to ask right now. New words will give it new questions."); });
+$("skip").onclick = endWish;
+$("show").onclick = run(async () => {
+  if (empty()) return note("Your page is empty. Paint what it asked for first.");
+  const b = $("show"), sure = b.textContent !== "Here it is", seen = shot(), text = wanted;
+  b.disabled = true;
+  try {
+    const r = await api("show", {...seen, text, sure});
+    if (!r.saw && !sure) {
+      $("wishsay").textContent = "It looks, but this is not what it imagined. Change your drawing, or tell it that your drawing is right.";
+      b.textContent = "My drawing is right";
+      return;
+    }
+    mine(text, seen.thumb, "You drew this for it");
+    note(r.saw ? "It recognizes your drawing. That is just what it imagined!" : "It looks again, and learns from your drawing.");
+    refresh(r);
+    endWish();
+  } finally { b.disabled = false; }
 });
 
 /* ---------- conversation ---------- */
@@ -320,11 +660,9 @@ function mine(text, thumb, why) {
   put(el("div", {className: "msg me"}, thumb ? el("img", {src: thumb, alt: "picture shown"}) : null, text, el("small", {textContent: why})));
 }
 
-let asking = null;    // the picture its open question is about
 function wonder(word, view) {
-  asking = view;
-  const line = el("div", {className: "row"}), msg = el("div", {className: "msg"}, el("img", {src: view.thumb, alt: "picture it asks about"}),
-    el("b", {textContent: word + "?"}), el("small", {textContent: "It asks you: does this word fit the picture?"}), line);
+  const line = el("div", {className: "row"}), msg = el("div", {className: "msg asks"}, el("img", {src: view.thumb, alt: "picture it imagines"}),
+    el("b", {textContent: word + "?"}), el("small", {textContent: "It asks you: does this word fit the picture it imagines?"}), line);
   const answer = (yes, said) => run(async () => {
     for (const b of line.children) b.disabled = true;
     try {
@@ -333,9 +671,6 @@ function wonder(word, view) {
       if (r.learned.length) note("Now has a meaning for: " + r.learned.join(", "));
       refresh(r);
     } catch (e) { for (const b of line.children) b.disabled = false; throw e; }
-    const current = asking === view;
-    if (current) asking = null;
-    if (current && $("auto").checked) await nextPicture();
   });
   line.append(el("button", {textContent: "Yes", onclick: answer(true, "You said yes.")}),
     el("button", {textContent: "No", onclick: answer(false, "You said no.")}),
@@ -379,7 +714,7 @@ function heard(reply, view, question) {
 }
 
 $("describe").onclick = run(async () => {
-  if (blank) return note("The picture is empty. Draw something first.");
+  if (empty()) return note("The page is empty. Paint something first.");
   const view = shot(), r = await api("describe", view);
   if (r.empty) return note("It cannot see anything in this picture. Try a color that stands out more.");
   heard(r, view);
@@ -404,13 +739,14 @@ async function speak() {
     refresh(r);
     $("text").value = "";
     $("text").focus();
-    if ($("auto").checked) { asking = null; await nextPicture($("mayask").checked && ++told % 3 === 0); }
+    if ($("auto").checked) wipe();
+    if ($("mayask").checked && ++told % 3 === 0) await itsTurn();
   } else if (mode === "ask") {
     const r = await api("ask", {...view, text});
     mine(text, view.thumb, "You asked");
     heard(r, view, text);
   } else {
-    if (blank) return note("The picture is empty. Draw something for it to point at.");
+    if (empty()) return note("The page is empty. Paint something for it to point at.");
     const r = await api("find", {...view, text});
     mine(text, view.thumb, "You asked it to point");
     for (const [a, b, c, d] of r.boxes)
@@ -475,13 +811,13 @@ $("forget").onclick = run(async () => {
   if (!confirm("Start over with an empty mind? The current one is kept as a backup file in the memory folder.")) return;
   refresh(await api("forget"));
   $("log").replaceChildren();
+  endWish();
   note("It knows nothing again.");
 });
 
-wipe();
-place("circle", COLORS[0], 256, 256, 80);
+update();
 run(async () => {
   const s = await api("state");
   refresh(s);
-  note(s.memories ? "It remembers everything you taught it before." : "It has never heard a word. Tell it what is in the picture, then press Say. A new picture follows each sentence.");
+  note(s.memories ? "It remembers everything you taught it before." : "It has never heard a word. Paint something, write what it is, then press Say.");
 })();

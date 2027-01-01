@@ -16,7 +16,7 @@ import sys
 from multiprocessing import Pool
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from brain import Brain
 from eyes import look
@@ -25,7 +25,11 @@ RGB = {"red": (214, 48, 49), "blue": (45, 90, 210), "green": (40, 160, 70),
        "yellow": (245, 205, 40), "purple": (140, 60, 170), "black": (30, 30, 30)}
 KINDS = ["circle", "square", "triangle", "star"]
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "app.js"), encoding="utf-8") as f:
-    THINGS = json.loads(re.search(r"const THINGS = (\{.*?\n\});", f.read(), re.S)[1])    # person, house...
+    page = f.read()
+EVERYDAY, SIGNS, FACES = (json.loads(re.search(rf"const {name} = (\{{.*?\n\}});", page, re.S)[1])    # person, house... and question mark...
+                   for name in ("THINGS", "SIGNS", "FACES"))
+SIGNS, FACES = ({name.split()[0]: parts for name, parts in d.items()} for d in (SIGNS, FACES))      # one word each
+THINGS = {**EVERYDAY, **SIGNS, **FACES}
 HELD_OUT = {("red", "star"), ("blue", "circle"), ("green", "square"), ("yellow", "triangle")}
 
 FR_KIND = {"circle": ("cercle", "m"), "square": ("carré", "m"),
@@ -49,6 +53,12 @@ def np_en(o, art="a"):
     return f"{art} {size}{o['color']} {o['kind']}"
 
 
+def np_face(o):
+    if o["n"] > 1:
+        return f"{['', '', 'two', 'three'][o['n']]} {o['kind']} {o['color']} faces"
+    return f"a {o['size'] + ' ' if o['size'] else ''}{o['kind']} {o['color']} face"
+
+
 def np_fr(o, art=("un", "une")):
     k, g = FR_KIND[o["kind"]]
     c = FR_COL[o["color"]][g == "f"]
@@ -69,11 +79,11 @@ def say(lang, sc):
     if lang == "moving":
         o = sc["objs"][0]
         return np_en(o) + (" " + MOVES[o["move"]] if o.get("move") else "")
-    np_ = {"everyday things": np_en, "two meanings": lambda o: np_zo(o, TWO), "english": np_en, "french": np_fr, "invented": np_zo}[lang]
+    np_ = {"everyday things": np_en, "painted by hand": np_en, "things and signs": np_en, "emotions": np_face, "two meanings": lambda o: np_zo(o, TWO), "english": np_en, "french": np_fr, "invented": np_zo}[lang]
     if len(sc["objs"]) == 1:
         return np_(sc["objs"][0])
     a, b, r = *sc["objs"], sc["rel"]
-    if lang in ("english", "everyday things"):
+    if lang in ("english", "everyday things", "painted by hand", "things and signs", "emotions"):
         r = {"above": "above", "below": "below", "left": "left of", "right": "right of"}[r]
         return f"{np_(a)} is {r} {np_(b)}"
     if lang == "french":
@@ -93,7 +103,17 @@ def still_or_moving(rng, held_out=False, two=None, plain=False):
 
 def everyday(rng, held_out=False, two=None, plain=False):
     """Lessons with people, houses, phones and so on."""
-    return scene(rng, held_out, two, plain, list(THINGS))
+    return scene(rng, held_out, two, plain, list(EVERYDAY))
+
+
+def with_signs(rng, held_out=False, two=None, plain=False):
+    """Everyday things, and also question marks, arrows and so on."""
+    return scene(rng, held_out, two, plain, [*EVERYDAY, *SIGNS])
+
+
+def emotions(rng, held_out=False, two=None, plain=False):
+    """Happy, sad, angry faces and so on."""
+    return scene(rng, held_out, two, plain, list(FACES))
 
 
 def scene(rng, held_out=False, two=None, plain=False, kinds=KINDS):
@@ -155,6 +175,22 @@ def film(sc, rng):
     return small(shots[0], 128), [small(im, 64) for im in shots]
 
 
+def by_hand(im, o, rng, col):
+    """Draw the same things the way a person does with a brush: wobbly lines,
+    filled in or not, sometimes with black outlines."""
+    side, nr = im.size[0], np.random.default_rng(rng.randrange(1 << 30))
+    mask = np.array(im) > 127
+    # Bend the whole drawing a little, differently in every place.
+    bend = [np.array(Image.fromarray(nr.normal(0, 1, (7, 7)).astype(np.float32)).resize((side, side), Image.Resampling.BICUBIC)) for _ in "xy"]
+    wob = o["reach"] * .09
+    yy, xx = np.mgrid[:side, :side]
+    mask = mask[np.clip(yy + bend[0] * wob, 0, side - 1).astype(int), np.clip(xx + bend[1] * wob, 0, side - 1).astype(int)]
+    shade = Image.fromarray((mask * 255).astype(np.uint8))
+    w = rng.choice([5, 7, 9])
+    rim = np.array(shade.filter(ImageFilter.MaxFilter(w))) != np.array(shade.filter(ImageFilter.MinFilter(w)))
+    return mask, rim, rng.choice(["lines", "filled", "filled", "outlined"])
+
+
 def thing(d, o, x, y, r, t, col, ss):
     """An everyday thing: painted parts, then the holes cut out of them."""
     mask = Image.new("L", d.im.size, 0)
@@ -166,6 +202,14 @@ def thing(d, o, x, y, r, t, col, ss):
             q = np.array(p, float).reshape(-1, 2) if len(p) > 4 else \
                 np.stack([p[0] + p[2] * np.cos(a), p[1] + p[3] * np.sin(a)], 1)
             m.polygon([tuple(v * ss) for v in q @ spin * r + [x, y]], fill=ink)
+    if o.get("hand"):
+        inner, rim, style = by_hand(mask, {"reach": r * ss}, o["hand"], col)
+        as_mask = lambda a: Image.fromarray((a * 255).astype(np.uint8))
+        if style != "lines":
+            d.bitmap((0, 0), as_mask(inner), fill=col)
+        if style != "filled":
+            d.bitmap((0, 0), as_mask(rim), fill=(30, 30, 30) if style == "outlined" else col)
+        return
     d.bitmap((0, 0), mask, fill=col)
 
 
@@ -325,7 +369,15 @@ def curious_one(job):
     return rows, log
 
 
-LESSONS = {"moving": still_or_moving, "everyday things": everyday}
+def painted(rng, held_out=False, two=None, plain=False):
+    """Everyday things painted by hand, a different drawing every time."""
+    sc = scene(rng, held_out, two, plain, list(EVERYDAY))
+    for o in sc["objs"]:
+        o["hand"] = rng
+    return sc
+
+
+LESSONS = {"painted by hand": painted, "moving": still_or_moving, "everyday things": everyday, "things and signs": with_signs, "emotions": emotions}
 STEPS = [0, 10, 25, 50, 100, 200]
 
 
@@ -344,7 +396,7 @@ def raise_one(job):
 
 
 def main():
-    langs = ("english", "french", "invented", "two meanings", "moving", "everyday things")
+    langs = ("english", "french", "invented", "two meanings", "moving", "everyday things", "painted by hand", "things and signs", "emotions")
     langs = [a for a in sys.argv[1:] if a in langs] or langs
     jobs = [(lang, seed) for lang in langs for seed in range(3)]
     with Pool(max(1, (os.cpu_count() or 2) * 3 // 4)) as pool:

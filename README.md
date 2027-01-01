@@ -26,16 +26,20 @@ Your browser opens at http://localhost:8766. Only this computer can reach it. On
 
 ## Teach it
 
-1. Look at the picture, write what you see ("a red circle") and press **Say**. A new picture follows each sentence; untick **New picture after each sentence** to keep the same one.
-2. Keep your wording the same at first. It works out what each word means by comparing sentences where one thing changed.
-3. After about 10 sentences, press **What do you see?** and answer **Yes**, **No** or **Say it better**. A correction teaches more than a No.
-4. Switch to **Ask it** for questions such as "what color is it". It stays silent until you teach it an answer, then uses that for new pictures.
-5. **Have it point** makes it show you what a sentence is about.
+You paint pictures, and it learns from what you say about them.
 
-6. Now and then it asks you about one word, such as "red?". Answer **Yes**, **No**, or **Odd question** for a word like "the". **Let it ask me** gets a question right away, and unticking **It may ask me questions** stops them.
-7. For verbs, make the newest shape fall, jump, spin and so on under **Draw your own**, then say "a red star jumps". After 12 lessons, some of the new pictures move by themselves.
+1. **Paint something.** Draw with the **Brush** using your mouse or finger, rub out with the **Eraser**, and color a shape by tapping inside it with **Fill**, which ignores small gaps in your lines. Lines that touch belong to one thing, and so do eyes drawn inside a face, so leave a gap between two different things. **Move** lets you drag and resize things and make them jump, fall, spin and so on.
+2. **Say what it is**, such as "a red cat", and press **Say**. Then change one thing, such as the color, and say the new sentence. It learns each word by comparing sentences where one thing changed, so keep your wording the same at first.
+3. **Draw what it asks for.** After every third sentence it takes a turn, usually asking you to draw a sentence it made up itself. Draw it and press **Here it is**. If it does not recognize your drawing, change it or press **My drawing is right**, and it learns from that. Press **Skip** if the sentence makes no sense. **What should I draw?** gets a request right away.
+4. **Answer its questions.** Sometimes it asks about one word, such as "red?", with a small picture it imagines. Answer **Yes**, **No**, or **Odd question** for a word like "the". **Let it ask me** gets one right away. Untick **It may ask me for things** to stop its turns.
+5. **Check what it knows.** Press **What do you see?** and answer **Yes**, **No** or **Say it better**. A correction teaches more than a No. **Have it point** makes it show you what a sentence is about.
+6. **Ask it questions.** Switch to **Ask it** for questions such as "what color is it". It stays silent until you teach it an answer, then uses that for new scenes.
 
-For other pictures, use **Surprise picture**, **Let it choose** (the one it understands least), or **Draw your own**, where you can also load a photo. Besides plain shapes there are 12 everyday things: person, house, phone, tree, car, cat, fish, flower, cup, boat, key and umbrella. Beginners meet only four of them at first. The learner never sees these names, so call them what you like.
+You can also **import images**: press the button, drop files on the page, or paste. An image on a plain or see-through background becomes a thing you can move. An image with a busy background fills the whole page.
+
+If you prefer not to draw, open **Stickers**. There are 12 everyday things, 5 shapes, 7 emotions (happy, sad, angry, surprised, scared, loving, sleepy) and 7 signs (question mark, exclamation mark, check mark, cross, arrow, speech bubble, hand). The learner never sees these names, so call them what you like. **Surprise scene** makes one up for you.
+
+It describes at most two kinds of thing at a time, so pages with one or two teach it best. With the keyboard, Enter picks the next thing on the page, arrows move it and Delete removes it.
 
 ## The web of words
 
@@ -58,18 +62,21 @@ With Ollama running, **Get advice from Gemma** writes teaching tips for you. The
 - `eyes.py` separates things from the background and measures color, outline, size, place, count, position relative to each other, and movement.
 - `brain.py` asks of each word: does hearing it help predict what is in view, better than chance? If no single meaning covers a word's uses but two do, it gets both. It asks about a word when its own ideas about it expect different answers. Word order, agreement and answers come from remembered sentences.
 - `server.py` and `web/` are the page you teach it on.
-- `exam.py` tests throwaway learners with a scripted teacher. They never touch yours. It needs Pillow: `pip install pillow`, then `python exam.py` (about 2 minutes).
+- `exam.py` tests throwaway learners with a scripted teacher. They never touch yours. It needs Pillow: `pip install pillow`, then `python exam.py` (about 6 minutes, or name one test, such as `python exam.py english`).
 
 Exam results, on color and shape combinations never taught (average of 3 learners):
 
 | Language | Correct sentence after 25 lessons | After 200 | Right picture of 4, after 200 |
 |---|---|---|---|
-| English | 93% | 95% | 99% |
-| French | 29% | 97% | 99% |
-| Invented | 83% | 94% | 99% |
-| Invented, with one word for both "blue" and "star" | 56% | 94% | 99% |
-| English about moving things | 62% | 100% | 96% |
-| English about everyday things | 56% | 89% | 100% |
+| English | 93% | 96% | 99% |
+| French | 34% | 96% | 99% |
+| Invented | 90% | 95% | 99% |
+| Invented, with one word for both "blue" and "star" | 62% | 95% | 99% |
+| English about moving things | 63% | 100% | 96% |
+| English about everyday things | 73% | 97% | 99% |
+| The same things painted by hand, with wobbly lines | 7% | 42% | 99% |
+| English about everyday things and signs | 37% | 97% | 99% |
+| English about emotions ("a sad blue face") | 84% | 100% | 100% |
 
 Its own questions help when lessons leave room for doubt. After 18 sentences in which every circle was red, every square blue and so on, it understood 12% of the words from the sentences alone, and 92% with a yes or no question after every second one. With varied lessons, questions made no real difference.
 
@@ -83,5 +90,7 @@ Seeing and measuring, splitting sentences at spaces, a sense that one thing has 
 - Words must be about something visible. It can learn verbs for simple movements of one thing (falling, jumping, growing), but not actions between things (pushing, giving), feelings or abstract ideas.
 - A word gets at most two meanings, and needs at least 6 uses, 3 of each, before it can get a second one.
 - It cannot see movement in a photo.
-- It knows things by their outline. Show each everyday thing several times, or it may mix up lookalikes such as house and tree. Two different things of the same color and size in one picture can be taken for a pair.
-- To add a thing, add its parts to `THINGS` in `web/app.js`.
+- Hand drawings differ every time, so they take more lessons than stickers. It soon understands what you say about them, but naming them itself stays harder, above all for lookalikes. Draw a thing roughly the same way each time at first.
+- It knows things by their outline. Show each everyday thing several times, or it may mix up lookalikes such as house and tree. Two different things of the same color and size in one picture can be taken for a pair. A new kind of sticker therefore gets a color of its own.
+- It tells the emotions apart mainly by the outline of the face, such as the tears or the hair standing up, not by the eyes and mouth. It will not recognize emotions in photos of people.
+- To add a picture, add its parts to `THINGS`, `SIGNS` or `FACES` in `web/app.js`. Draw it in one piece with an outline of its own.

@@ -177,7 +177,7 @@ class Brain:
                     continue
                 x = self.X[s][[i[0] for i in rows]]
                 ep = np.array([at[i[1]] for i in rows])
-                known = self.usual_all(s)[[i[0] for i in rows]]
+                known = self.usual_all(s, rough=True)[[i[0] for i in rows]]
                 part = np.log([i[2] for i in rows])
                 free = np.array([s not in taken[e] for e in ep])
 
@@ -281,11 +281,13 @@ class Brain:
             broad = self._logp(x, *self.bg[s], ALL[s]) + math.log(4)
             refs = self.common[s]
             near = self._logp(refs, x, self.grain[s], ALL[s]) if len(refs) else np.zeros(0)
-            self._usual[key] = float(np.logaddexp.reduce(np.append(near, broad))
-                                     - math.log(len(refs) + 4))
+            # Never less than what simply knowing the average would give, or any
+            # word said of everything would seem to mean "something".
+            self._usual[key] = max(float(np.logaddexp.reduce(np.append(near, broad))
+                                         - math.log(len(refs) + 4)), float(broad) - math.log(4))
         return self._usual[key]
 
-    def usual_all(self, s):
+    def usual_all(self, s, rough=False):
         """The same for everything ever in view, in one go."""
         if s not in self._usual:
             x, refs = self.X[s], self.common[s]
@@ -300,8 +302,9 @@ class Brain:
                 total = top + np.log(np.exp(near - top[:, None]).sum(1) + np.exp(broad - top))
             else:
                 total = broad
-            self._usual[s] = total - math.log(len(refs) + 4)
-        return self._usual[s]
+            total = total - math.log(len(refs) + 4)
+            self._usual[s] = total, np.maximum(total, broad - math.log(4))
+        return self._usual[s][0 if rough else 1]
 
     def _gather(self, seen):
         """For each word: what was in view each time it was said, and which
@@ -349,6 +352,9 @@ class Brain:
         found, ideas, ready, refused = {}, [], {}, self.no.get(plain(w), ())
         for s, items in by_sense.items():
             d = ALL[s]
+            # Often said of a single thing, so it cannot be about a pair.
+            if s in PAIR_SENSES and rival[0] > .3 * (rival[0] + rival[1]["two"]):
+                continue
             if id(items) not in ready:
                 tid, eps, prior, W = (np.array(c) for c in zip(*items))
                 ready[id(items)] = tid, np.unique(eps, return_inverse=True)[1], prior, W
@@ -600,7 +606,7 @@ class Brain:
             return [(-3.0, BLANK)]
         # When several words share one meaning ("left" + "of"), the vaguer
         # ones are welcome too and word order decides.
-        slack, reach = (.25, 8) if shared else (1, 2.5)
+        slack, reach = (.25, 8) if shared else (max(1, ALL[sense] / 3), 2.5)   # what it sees beats habit
         top = good[0][1]
         # Words that mean the same ("vert", "verte") tie: the sentence decides.
         # Only words that truly fit are worth saying: "big" needs a big thing.
@@ -611,7 +617,7 @@ class Brain:
     def same_meaning(self, a, b):
         a, b = self.lexicon[a], self.lexicon[b]
         return a["sense"] == b["sense"] and float(
-            ((a["mean"] - b["mean"]) ** 2 / (a["var"] + b["var"])).mean()) < 1
+            ((a["mean"] - b["mean"]) ** 2 / (a["var"] + b["var"])).max()) < 1    # alike in every way
 
     def _fill(self, pattern, lookup):
         """Best wording of a pattern for what is in view (beam search)."""

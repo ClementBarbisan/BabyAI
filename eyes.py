@@ -50,16 +50,85 @@ def _components(mask):
     return found
 
 
+def _around(part, y, x):
+    """Is there something of this part nearly all around a spot?"""
+    h, w = part.shape
+    hits = 0
+    for a in np.arange(8) * np.pi / 4:
+        q = np.arange(1, h + w)
+        ys, xs = np.round(y + np.sin(a) * q).astype(int), np.round(x + np.cos(a) * q).astype(int)
+        ok = (ys >= 0) & (ys < h) & (xs >= 0) & (xs < w)
+        hits += part[ys[ok], xs[ok]].any()
+    return hits >= 7
+
+
+def _belong(parts):
+    """Eyes drawn inside a face are part of the face, not things of their own."""
+    parts = sorted(parts, key=lambda p: -p.sum())
+    spots = [[v.mean() for v in np.nonzero(p)] for p in parts]
+    box = [[v.min() for v in np.nonzero(p)] + [v.max() for v in np.nonzero(p)] for p in parts]
+    out, owner = list(parts), list(range(len(parts)))
+    for i in range(len(parts)):
+        for j in range(len(parts)):
+            a, b = box[j], box[i]
+            inside = a[0] <= b[0] and a[1] <= b[1] and a[2] >= b[2] and a[3] >= b[3]
+            if i != j and inside and _around(parts[j], *spots[i]):
+                owner[i] = j
+                break
+    for i in reversed(range(len(parts))):
+        j = i
+        for _ in parts:
+            j = owner[j]
+        if j != i:
+            out[j] = out[j] | parts[i]
+            out[i] = None
+    return [p for p in out if p is not None]
+
+
+def _main_color(pix):
+    """The color most of it has. A red house with black lines is red."""
+    if np.hypot(*pix.std(0)[1:]) < 6 and pix[:, 0].std() < 8:
+        return pix.mean(0)
+    bins = np.round(pix / [20, 25, 25]).astype(int)
+    _, which, n = np.unique(bins, axis=0, return_inverse=True, return_counts=True)
+    means = np.stack([np.bincount(which.ravel(), pix[:, k]) / n for k in range(3)], 1)
+    top = means[n.argmax()]
+    vivid = (np.hypot(means[:, 1], means[:, 2]) > 25) | (means[:, 0] > 93)
+    if top[0] < 40 and np.hypot(top[1], top[2]) < 20 and (n * vivid).sum() > .12 * n.sum():
+        top = means[(n * vivid).argmax()]       # black lines only say where it ends
+    return pix[np.linalg.norm(pix - top, axis=1) < 25].mean(0)
+
+
+def _inside(mask):
+    """What a drawing closes in. Small gaps in its lines do not matter."""
+    wall = np.pad(_shift_or(mask), 1)
+    out = np.zeros_like(wall)
+    out[0] = out[-1] = out[:, 0] = out[:, -1] = True
+    while True:
+        more = _shift_or(out) & ~wall
+        if (more == out).all():
+            break
+        out = more
+    return ~(_shift_or(out)[1:-1, 1:-1] | mask)
+
+
 def _measure(lab, mask):
     h, w = mask.shape
     ys, xs = np.nonzero(mask)
-    area = len(ys)
-    cy, cx = ys.mean(), xs.mean()
+    # A house drawn in lines is as much a house as a painted one: what the
+    # lines close in counts too. Windows and eyes are too small for that.
+    hollow = _inside(mask) if not mask.all() else ~mask
+    share = hollow.sum() / (hollow.sum() + len(ys))
+    solid = mask + hollow * np.clip((share - .3) / .12, 0, 1)
+    sy, sx = np.nonzero(solid)
+    weight = solid[sy, sx]
+    area = weight.sum()
+    cy, cx = np.average(sy, weights=weight), np.average(sx, weights=weight)
     inner = ~_shift_or(~mask) & mask
     if inner.sum() < 10:
         inner = mask
     pix = lab[inner]
-    mean = pix.mean(0)
+    mean = _main_color(pix)
 
     # Outline: distance to the edge in every direction. Fourier magnitudes
     # ignore rotation, so a tilted square still looks like a square.
@@ -71,13 +140,15 @@ def _measure(lab, mask):
     rim = np.interp(np.arange(48), edge, outline[edge], period=48)
     waves = np.abs(np.fft.rfft(outline / outline.mean())) / 48
     fill = area / (np.pi * r.max() ** 2)
-    ev = np.linalg.eigvalsh(np.cov(np.stack([ys, xs])) + np.eye(2) * 0.1)
+    ev = np.linalg.eigvalsh(np.cov(np.stack([sy, sx]), aweights=weight) + np.eye(2) * 0.1)
     # Inside: is it flat, patterned, multicoloured?
     gy, gx = np.gradient(lab[..., 0])
     texture = np.hypot(gy, gx)[inner].mean() / 5
     spread = pix.std(0)
     kind = [*(waves[2:7] * 14), fill * 4, np.sqrt(ev[0] / ev[1]) * 2,
             spread[0] / 15, np.hypot(spread[1], spread[2]) / 15, texture]
+    if not mask.all():                   # black lines around it change little
+        kind[7:] = [.5 * np.tanh(v / .5) for v in kind[7:]]
     return {
         "color": [mean[0] / 30, mean[1] / 40, mean[2] / 40],
         "kind": [float(k) for k in kind],
@@ -142,7 +213,7 @@ def _parts(rgb, least=.003):
     if (np.linalg.norm(border - ground, axis=1) < 10).mean() <= 0.75:
         return None
     mask = np.linalg.norm(lab - ground, axis=2) > 10
-    parts = [p & mask for p in _components(_shift_or(mask))]
+    parts = _belong([p & mask for p in _components(_shift_or(mask))])
     parts = [p for p in parts if p.sum() > h * w * least]
     return [_measure(lab, p) for p in parts] if len(parts) <= 12 else None
 

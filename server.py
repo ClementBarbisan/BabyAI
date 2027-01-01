@@ -155,6 +155,35 @@ def curious(d):
             "question": q and {"pick": q["pick"], "word": q["word"]}}
 
 
+def imagine(d):
+    """A sentence of the learner's own about one of these scenes, for a person
+    to draw. New sentences first. The person never sees the scene."""
+    pics, old = d.get("pictures"), d.get("not") or []
+    if not isinstance(pics, list) or not 1 <= len(pics) <= 12 or not isinstance(old, list):
+        raise Bad("pictures missing")
+    best = None
+    for p in pics:
+        things = see(p) if isinstance(p, dict) else None
+        said = brain.describe(things) if things else None
+        if not said or said["unsure"] or said["text"] in old or not brain.understand(said["text"], things)["true"]:
+            continue
+        if best is None or said["new"] and not best["new"]:
+            best = said
+    return {"text": best and best["text"]}
+
+
+def show(d):
+    """A person drew what the learner asked for. Learn from it if the learner
+    recognizes it, or if the person is sure of the drawing."""
+    things, text = see(d), text_of(d)
+    saw = bool(things and brain.understand(text, things)["true"])
+    if not things or not saw and not d.get("sure"):
+        return {"saw": False}
+    brain.hear(text, things, weight=.5 if saw else 1.0, thumb=thumb_of(d))
+    brain.save()
+    return {"saw": saw, **state()}
+
+
 def forget(_):
     """Start over, keeping the old mind in a backup file."""
     if os.path.exists(MEMORY):
@@ -193,6 +222,7 @@ def observe(d):
 
 ROUTES = {"/api/teach": teach, "/api/describe": describe, "/api/find": find, "/api/ask": ask,
           "/api/feedback": feedback, "/api/check": check, "/api/answer": teach_answer, "/api/curious": curious,
+          "/api/imagine": imagine, "/api/show": show,
           "/api/forget": forget, "/api/state": state, "/api/observe": observe}
 
 
